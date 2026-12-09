@@ -6,7 +6,6 @@ use beans_core::{
     location::{Location, LocationEntry},
     location_match::LocationMatcher,
     module::Module,
-    ranges::ByteRange,
     resource_filter::ResourceFilter,
 };
 use beans_engine::{Engine, ImportKind};
@@ -14,7 +13,7 @@ use beans_lang_java::{
     model::nodes::NodeKind,
     query as java_query,
     semantics::resolution::{
-        Context, ResolutionFailure, TypeCandidate, TypeLocator, query as resolution_query, resolve,
+        Context, ResolutionFailure, TypeCandidate, query as resolution_query, resolve,
         resolve_supertype,
     },
 };
@@ -145,13 +144,11 @@ impl Fixture {
         .into_iter()
         .next()
         .expect("expected a stored Java type");
-        let declaration = java_query::declaration(&entry, &self.java.connection)
-            .unwrap()
-            .unwrap();
-        TypeCandidate::new(
-            TypeLocator::Declaration(entry),
-            declaration.name.unwrap().range(),
-        )
+        TypeCandidate::Declaration {
+            source: entry.source().clone(),
+            node_index: entry.node_index(),
+            via: None,
+        }
     }
 }
 
@@ -369,8 +366,8 @@ fn consuming_two_artifacts_preserves_genuine_ambiguity() {
     ]);
 
     let mut expected = fixture.prospective_candidates("Target");
-    expected[0].provenance.via = Some(Location::file("/a.jar"));
-    expected[1].provenance.via = Some(Location::file("/b.jar"));
+    with_via(&mut expected[0], "/a.jar");
+    with_via(&mut expected[1], "/b.jar");
     assert_eq!(
         fixture.resolve(),
         Err(ResolutionFailure::Ambiguous(expected))
@@ -414,7 +411,7 @@ fn artifact_sources_apply_at_every_external_lookup_tier() {
         fixture.set_modules(vec![module]);
 
         let mut expected = fixture.expected(&format!("{package}.Target"));
-        expected.provenance.via = Some(Location::file("/api.jar"));
+        with_via(&mut expected, "/api.jar");
         assert_eq!(fixture.resolve(), Ok(expected), "{current}");
     }
 }
@@ -450,7 +447,7 @@ fn artifact_sources_apply_to_imported_members_and_qualified_prefixes() {
         let expected = expected_name
             .map(|name| {
                 let mut candidate = fixture.expected(name);
-                candidate.provenance.via = Some(Location::file("/api.jar"));
+                with_via(&mut candidate, "/api.jar");
                 candidate
             })
             .ok_or(ResolutionFailure::Partial);
@@ -578,7 +575,7 @@ fn imported_superclass_uses_the_same_external_query() {
     module.artifact_sources = vec![artifact_sources(&["/api.jar"], &["/src/Base.java"])];
     fixture.set_modules(vec![module]);
     let mut expected = fixture.expected("q.Base");
-    expected.provenance.via = Some(Location::file("/api.jar"));
+    with_via(&mut expected, "/api.jar");
     assert_eq!(fixture.resolve_at(Occurrence::Supertype), Ok(expected));
 }
 
@@ -658,8 +655,8 @@ fn two_artifact_paths_to_one_declaration_are_ambiguous() {
     ]);
     let mut first = fixture.expected("q.Target");
     let mut second = first.clone();
-    first.provenance.via = Some(Location::file("/producer/artifact-a"));
-    second.provenance.via = Some(Location::file("/producer/artifact-b"));
+    with_via(&mut first, "/producer/artifact-a");
+    with_via(&mut second, "/producer/artifact-b");
 
     assert_eq!(
         fixture.resolve(),
@@ -684,13 +681,21 @@ fn repeated_imports_and_associations_do_not_duplicate_candidate_pairs() {
         },
     ]);
     let mut expected = fixture.expected("q.Target");
-    expected.provenance.via = Some(Location::file("/producer/artifact"));
+    with_via(&mut expected, "/producer/artifact");
 
     assert_eq!(fixture.resolve(), Ok(expected));
 }
 
 fn jvm_candidate(location: Location) -> TypeCandidate {
-    TypeCandidate::new(TypeLocator::Jvm(location), ByteRange::new(0, 0))
+    TypeCandidate::Jvm { location }
+}
+
+/// A declaration candidate admitted through `artifact`.
+fn with_via(candidate: &mut TypeCandidate, artifact: &str) {
+    let TypeCandidate::Declaration { via, .. } = candidate else {
+        panic!("expected a declaration candidate");
+    };
+    *via = Some(Location::file(artifact));
 }
 
 fn module(inputs: &[&str], entries: Option<&[&str]>) -> Module {

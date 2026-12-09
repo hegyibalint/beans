@@ -1,6 +1,6 @@
 use beans_lang_java::{
     lower_into,
-    semantics::resolution::{ResolutionFailure, TypeLocator},
+    semantics::resolution::{ResolutionFailure, TypeCandidate},
 };
 
 use super::{resolve_field, type_index};
@@ -15,8 +15,11 @@ fn a_type_parameter_across_a_static_nested_class_boundary_is_invalid() {
     let Err(ResolutionFailure::IllegalTypeParameterUse(parameter)) = result else {
         panic!("expected an illegal type-parameter use, got {result:?}");
     };
-    assert_eq!(parameter.owner().node_index(), outer);
-    assert_eq!(parameter.parameter(&file).unwrap().name.value(), "T");
+    let TypeCandidate::TypeParameter { node_index, .. } = &parameter else {
+        panic!("expected one Java type parameter");
+    };
+    assert_eq!(*node_index, outer);
+    assert_eq!(parameter.type_parameter(&file).unwrap().name.value(), "T");
 }
 
 #[test]
@@ -27,11 +30,11 @@ fn an_inner_class_can_use_a_type_parameter_of_its_static_enclosing_class() {
 
     let result = resolve_field(&file, "target").unwrap();
 
-    let TypeLocator::TypeParameter(parameter) = result.locator else {
+    let TypeCandidate::TypeParameter { node_index, .. } = &result else {
         panic!("expected one Java type parameter");
     };
-    assert_eq!(parameter.owner().node_index(), nested);
-    assert_eq!(parameter.parameter(&file).unwrap().name.value(), "U");
+    assert_eq!(*node_index, nested);
+    assert_eq!(result.type_parameter(&file).unwrap().name.value(), "U");
 }
 
 #[test]
@@ -46,7 +49,10 @@ fn a_second_static_boundary_blocks_an_intermediate_type_parameter() {
     let Err(ResolutionFailure::IllegalTypeParameterUse(parameter)) = result else {
         panic!("expected an illegal type-parameter use, got {result:?}");
     };
-    assert_eq!(parameter.owner().node_index(), first);
+    let TypeCandidate::TypeParameter { node_index, .. } = &parameter else {
+        panic!("expected one Java type parameter");
+    };
+    assert_eq!(*node_index, first);
 }
 
 #[test]
@@ -56,8 +62,8 @@ fn a_static_boundary_does_not_block_lexical_member_type_lookup() {
 
     let result = resolve_field(&file, "target").unwrap();
 
-    let TypeLocator::Declaration(handle) = result.locator else {
+    let TypeCandidate::Declaration { node_index, .. } = &result else {
         panic!("expected one Java declaration");
     };
-    assert_eq!(handle.node_index(), member);
+    assert_eq!(*node_index, member);
 }

@@ -97,14 +97,14 @@
 //! The inheritance and ambiguity rules are specified by JLS §8.5 and §9.5.
 //!
 //! Results preserve first-discovery order. The same declaration reached through multiple paths is
-//! included once per locator–provenance pair; different artifact routes remain distinct and
+//! included once per admission route; different artifact routes remain distinct candidates and
 //! therefore ambiguous. Traversal must also detect cyclic inheritance independently of result
 //! deduplication.
 //!
 //! ## 7. Classify the result
 //!
 //! No candidates means lookup continues to the next permitted stage or reports `NotFound`. One
-//! distinct locator–provenance pair produces a `TypeCandidate`; multiple distinct pairs produce
+//! distinct candidate produces a result; multiple distinct candidates produce
 //! `ResolutionFailure::Ambiguous` in deterministic discovery order. Accessibility can invalidate
 //! a candidate but must not cause lookup to fall back to a scope shadowed by the selected
 //! declaration.
@@ -126,7 +126,7 @@ mod validation;
 
 pub use self::{
     resolve::{resolve, resolve_supertype},
-    result::{ResolutionFailure, TypeCandidate, TypeLocator, TypeParameterHandle},
+    result::{ResolutionFailure, TypeCandidate},
 };
 use crate::model::{File, nodes::NodeIndex, references::TypeRef};
 use beans_core::{location::Location, location_match::LocationMatcher};

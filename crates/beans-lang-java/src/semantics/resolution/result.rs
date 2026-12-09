@@ -1,70 +1,71 @@
-use crate::model::{File, nodes::types::TypeParameter};
-use crate::semantics::DeclarationHandle;
-use beans_core::{
-    location::Location, location_match::LocationMatch, ranges::ByteRange, source::SourceSpan,
+use crate::model::{
+    File,
+    nodes::{NodeIndex, types::TypeParameter},
 };
+use beans_core::location::Location;
 
-/// An indexed entity paired with one query-specific reachability path.
+/// A definition a type name resolves to, together with how the requester may reach it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TypeCandidate {
-    pub locator: TypeLocator,
-    pub provenance: LocationMatch,
+pub enum TypeCandidate {
+    /// A type declaration in a source file.
+    Declaration {
+        source: Location,
+        node_index: NodeIndex,
+        /// The artifact admitting access, not necessarily where the declaration was read.
+        /// `None` means no intermediate artifact was needed.
+        via: Option<Location>,
+    },
+    /// A type parameter of a type enclosing the occurrence (JLS §6.3).
+    TypeParameter {
+        source: Location,
+        /// The declaring type, whose `type_parameters` holds this one.
+        node_index: NodeIndex,
+        /// Position in the declaring type's `type_parameters`, not in the file's nodes.
+        index: usize,
+    },
+    /// A class known only through its compiled form.
+    Jvm { location: Location },
 }
 
 impl TypeCandidate {
-    pub fn new(locator: TypeLocator, range: ByteRange) -> Self {
-        let origin = SourceSpan::new(locator.location().clone(), range);
-        Self {
-            locator,
-            provenance: LocationMatch { origin, via: None },
-        }
-    }
-
-    /// The indexed entity's location, independent of its query-specific provenance.
-    pub fn location(&self) -> &Location {
-        self.locator.location()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum TypeLocator {
-    Declaration(DeclarationHandle),
-    TypeParameter(TypeParameterHandle),
-    Jvm(Location),
-}
-
-impl TypeLocator {
+    /// The indexed entity's location, independent of its admission route.
     pub fn location(&self) -> &Location {
         match self {
-            Self::Declaration(handle) => handle.source(),
-            Self::TypeParameter(handle) => handle.owner().source(),
-            Self::Jvm(location) => location,
+            Self::Declaration { source, .. } | Self::TypeParameter { source, .. } => source,
+            Self::Jvm { location } => location,
         }
     }
-}
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct TypeParameterHandle {
-    owner: DeclarationHandle,
-    /// Index into the owner's type parameters.
-    index: usize,
-}
-
-impl TypeParameterHandle {
-    pub(crate) fn new(owner: DeclarationHandle, index: usize) -> Self {
-        Self { owner, index }
+    /// The node owning this definition in its source model.
+    pub fn source_index(&self) -> Option<NodeIndex> {
+        match self {
+            Self::Declaration { node_index, .. } | Self::TypeParameter { node_index, .. } => {
+                Some(*node_index)
+            }
+            Self::Jvm { .. } => None,
+        }
     }
 
-    pub fn owner(&self) -> &DeclarationHandle {
-        &self.owner
+    /// The admission route, for candidates that are admitted through an artifact.
+    pub fn via(&self) -> Option<&Location> {
+        match self {
+            Self::Declaration { via, .. } => via.as_ref(),
+            Self::TypeParameter { .. } | Self::Jvm { .. } => None,
+        }
     }
 
-    pub fn parameter<'a>(&self, file: &'a File) -> Option<&'a TypeParameter> {
-        file.node(self.owner.node_index())?
+    pub fn type_parameter<'a>(&self, file: &'a File) -> Option<&'a TypeParameter> {
+        let Self::TypeParameter {
+            node_index, index, ..
+        } = self
+        else {
+            return None;
+        };
+        file.node(*node_index)?
             .kind()
             .as_type()?
             .type_parameters
-            .get(self.index)
+            .get(*index)
     }
 }
 
@@ -75,8 +76,10 @@ pub enum ResolutionFailure {
     Partial,
     InvalidTypeRef,
     Ambiguous(Vec<TypeCandidate>),
-    IllegalTypeParameterUse(TypeParameterHandle),
-    CircularTypeParameterBound(TypeParameterHandle),
+    /// The candidate is always a `TypeCandidate::TypeParameter`.
+    IllegalTypeParameterUse(TypeCandidate),
+    /// The candidate is always a `TypeCandidate::TypeParameter`.
+    CircularTypeParameterBound(TypeCandidate),
 }
 
 pub(crate) fn classify_candidates(
@@ -102,33 +105,92 @@ pub(crate) fn push_unique_candidate(candidates: &mut Vec<TypeCandidate>, candida
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::nodes::NodeIndex;
     use beans_core::location::LocationEntry;
 
     #[test]
-    fn locators_expose_the_location_of_their_declaration_or_class() {
+    fn candidates_expose_the_location_of_their_declaration_or_class() {
         let source = Location::file("/source");
-        let handle = DeclarationHandle::new(source.clone(), NodeIndex::new(1));
-        let declaration = TypeLocator::Declaration(handle.clone());
-        let parameter = TypeLocator::TypeParameter(TypeParameterHandle::new(handle, 0));
+        let node_index = NodeIndex::new(1);
+        let declaration = TypeCandidate::Declaration {
+            source: source.clone(),
+            node_index,
+            via: None,
+        };
+        let parameter = TypeCandidate::TypeParameter {
+            source: source.clone(),
+            node_index,
+            index: 0,
+        };
         let binary =
             Location::file("/artifact").entry(LocationEntry::Container("p/Example.class".into()));
-        let class = TypeLocator::Jvm(binary.clone());
+        let class = TypeCandidate::Jvm {
+            location: binary.clone(),
+        };
 
-        assert_eq!(declaration.location(), &source);
-        assert_eq!(parameter.location(), &source);
-        assert_eq!(class.location(), &binary);
+        for (candidate, expected) in [
+            (&declaration, &source),
+            (&parameter, &source),
+            (&class, &binary),
+        ] {
+            assert_eq!(candidate.location(), expected);
+        }
     }
 
     #[test]
-    fn identical_pairs_do_not_manufacture_ambiguity() {
-        let candidate = TypeCandidate::new(
-            TypeLocator::Jvm(Location::file("/artifact")),
-            ByteRange::new(0, 0),
+    fn only_declarations_carry_an_admission_route() {
+        let source = Location::file("/source");
+        let node_index = NodeIndex::new(1);
+
+        assert_eq!(
+            TypeCandidate::Declaration {
+                source: source.clone(),
+                node_index,
+                via: Some(Location::file("/artifact")),
+            }
+            .via(),
+            Some(&Location::file("/artifact"))
         );
+        assert_eq!(
+            TypeCandidate::TypeParameter {
+                source: source.clone(),
+                node_index,
+                index: 0,
+            }
+            .via(),
+            None
+        );
+        assert_eq!(TypeCandidate::Jvm { location: source }.via(), None);
+    }
+
+    #[test]
+    fn identical_candidates_do_not_manufacture_ambiguity() {
+        let candidate = TypeCandidate::Jvm {
+            location: Location::file("/artifact"),
+        };
         assert_eq!(
             classify_candidates([candidate.clone(), candidate.clone()].into_iter()),
             Ok(Some(candidate)),
+        );
+    }
+
+    #[test]
+    fn routes_to_one_declaration_remain_distinct_candidates() {
+        let source = Location::file("/source");
+        let node_index = NodeIndex::new(1);
+        let direct = TypeCandidate::Declaration {
+            source: source.clone(),
+            node_index,
+            via: None,
+        };
+        let through_artifact = TypeCandidate::Declaration {
+            source,
+            node_index,
+            via: Some(Location::file("/artifact")),
+        };
+
+        assert_eq!(
+            classify_candidates([direct.clone(), through_artifact.clone()].into_iter()),
+            Err(ResolutionFailure::Ambiguous(vec![direct, through_artifact]))
         );
     }
 }

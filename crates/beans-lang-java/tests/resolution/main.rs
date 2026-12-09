@@ -4,7 +4,7 @@ use beans_lang_java::{
         File,
         nodes::{NodeIndex, NodeKind},
     },
-    semantics::resolution::{Context, ResolutionFailure, TypeCandidate, TypeLocator, resolve},
+    semantics::resolution::{Context, ResolutionFailure, TypeCandidate, resolve},
 };
 
 #[path = "../support/mod.rs"]
@@ -44,8 +44,8 @@ fn resolve_field(file: &File, field_name: &str) -> Result<TypeCandidate, Resolut
 }
 
 fn resolved_java_index(result: TypeCandidate) -> NodeIndex {
-    let TypeLocator::Declaration(handle) = result.locator else {
+    let TypeCandidate::Declaration { node_index, .. } = result else {
         panic!("expected one Java declaration");
     };
-    handle.node_index()
+    node_index
 }

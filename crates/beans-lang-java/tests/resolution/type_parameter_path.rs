@@ -1,4 +1,7 @@
-use beans_lang_java::{lower_into, semantics::resolution::ResolutionFailure};
+use beans_lang_java::{
+    lower_into,
+    semantics::resolution::{ResolutionFailure, TypeCandidate},
+};
 
 use super::{resolve_field, resolved_java_index, type_index};
 
@@ -71,8 +74,11 @@ fn circular_type_parameter_bounds_terminate() {
     let Err(ResolutionFailure::CircularTypeParameterBound(parameter)) = result else {
         panic!("expected a circular-bound failure, got {result:?}");
     };
-    assert_eq!(parameter.owner().node_index(), owner);
-    assert_eq!(parameter.parameter(&file).unwrap().name.value(), "T");
+    let TypeCandidate::TypeParameter { node_index, .. } = &parameter else {
+        panic!("expected one Java type parameter");
+    };
+    assert_eq!(*node_index, owner);
+    assert_eq!(parameter.type_parameter(&file).unwrap().name.value(), "T");
 }
 
 #[test]
@@ -87,5 +93,8 @@ fn an_illegal_type_parameter_use_is_validated_before_substitution() {
     let Err(ResolutionFailure::IllegalTypeParameterUse(parameter)) = result else {
         panic!("expected an illegal type-parameter use, got {result:?}");
     };
-    assert_eq!(parameter.owner().node_index(), outer);
+    let TypeCandidate::TypeParameter { node_index, .. } = &parameter else {
+        panic!("expected one Java type parameter");
+    };
+    assert_eq!(*node_index, outer);
 }

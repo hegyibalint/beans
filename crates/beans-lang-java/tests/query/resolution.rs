@@ -1,7 +1,7 @@
-use beans_core::{location::Location, names::Name, ranges::ByteRange};
+use beans_core::{location::Location, names::Name};
 use beans_lang_java::{
     query as java_query,
-    semantics::resolution::{TypeCandidate, TypeLocator, query},
+    semantics::resolution::{TypeCandidate, query},
 };
 use beans_testing::database;
 
@@ -20,10 +20,11 @@ fn native_java_addresses_are_wrapped_as_candidates() {
         .remove(0);
     assert_eq!(
         query::find_types(&name, &models.connection).unwrap(),
-        [TypeCandidate::new(
-            TypeLocator::Declaration(address),
-            ByteRange::new(23, 30)
-        )]
+        [TypeCandidate::Declaration {
+            source: Location::file("/src/Example.java"),
+            node_index: address.node_index(),
+            via: None,
+        }]
     );
 }
 

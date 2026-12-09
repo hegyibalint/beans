@@ -1,6 +1,6 @@
 use beans_lang_java::{
     lower_into,
-    semantics::resolution::{ResolutionFailure, TypeLocator},
+    semantics::resolution::{ResolutionFailure, TypeCandidate},
 };
 
 use super::{resolve_field, resolved_java_index, type_index};
@@ -33,11 +33,11 @@ fn class_type_parameter_is_a_java_candidate() {
 
     let resolved = resolve_field(&file, "value").unwrap();
 
-    let TypeLocator::TypeParameter(handle) = resolved.locator else {
+    let TypeCandidate::TypeParameter { node_index, .. } = &resolved else {
         panic!("expected one Java type parameter");
     };
-    assert_eq!(handle.owner().node_index(), outer);
-    assert_eq!(handle.parameter(&file).unwrap().name.value(), "T");
+    assert_eq!(*node_index, outer);
+    assert_eq!(resolved.type_parameter(&file).unwrap().name.value(), "T");
 }
 
 #[test]
@@ -57,10 +57,10 @@ fn nearer_type_parameter_wins_over_an_outer_member() {
 
     let resolved = resolve_field(&file, "value").unwrap();
 
-    let TypeLocator::TypeParameter(handle) = resolved.locator else {
+    let TypeCandidate::TypeParameter { node_index, .. } = &resolved else {
         panic!("expected one Java type parameter");
     };
-    assert_eq!(handle.owner().node_index(), inner);
+    assert_eq!(*node_index, inner);
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn duplicate_type_parameters_are_ambiguous() {
     assert!(
         candidates
             .iter()
-            .all(|candidate| matches!(candidate.locator, TypeLocator::TypeParameter(_)))
+            .all(|candidate| matches!(candidate, TypeCandidate::TypeParameter { .. }))
     );
 }
 
@@ -113,7 +113,7 @@ fn duplicate_members_are_ambiguous() {
     assert!(
         candidates
             .iter()
-            .all(|candidate| matches!(candidate.locator, TypeLocator::Declaration(_)))
+            .all(|candidate| matches!(candidate, TypeCandidate::Declaration { .. }))
     );
 }
 

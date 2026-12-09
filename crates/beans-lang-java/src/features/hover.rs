@@ -9,7 +9,7 @@ use crate::{
     engine::JavaLanguage,
     model::type_references::type_reference_at,
     query,
-    semantics::resolution::{ResolutionFailure, TypeLocator},
+    semantics::resolution::{ResolutionFailure, TypeCandidate},
 };
 
 use super::{JavaFeatureContext, navigation::resolve_field_type_at};
@@ -43,19 +43,17 @@ impl<'request> HoverProvider<JavaFeatureContext<'_>, HoverRequest<'request>, Hov
         ) {
             match candidate {
                 Ok(candidate) => {
-                    if let Some(name) = resolved_type_name(context, candidate.locator)? {
-                        let location = display_location(
-                            &candidate.provenance.origin.resource,
-                            context.workspace_root,
-                        );
+                    if let Some(name) = resolved_type_name(context, &candidate)? {
+                        let location =
+                            display_location(candidate.location(), context.workspace_root);
                         let mut plaintext = format!("Type: {name}\nLocated in: {location}");
                         let mut markdown = format!(
                             "**Type:** {}\n\n**Located in:** {}",
                             markdown_code(&name),
                             markdown_code(&location),
                         );
-                        if let Some(via) = candidate.provenance.via {
-                            let via = display_location(&via, context.workspace_root);
+                        if let Some(via) = candidate.via() {
+                            let via = display_location(via, context.workspace_root);
                             plaintext.push_str(&format!("\nVia: {via}"));
                             markdown.push_str(&format!("\n\n**Via:** {}", markdown_code(&via)));
                         }
@@ -76,17 +74,19 @@ impl<'request> HoverProvider<JavaFeatureContext<'_>, HoverRequest<'request>, Hov
 
 fn resolved_type_name(
     context: &JavaFeatureContext<'_>,
-    locator: TypeLocator,
+    candidate: &TypeCandidate,
 ) -> Result<Option<String>, String> {
-    match locator {
-        TypeLocator::Jvm(location) => Ok(jvm_query::class_name(&location, context.connection)?
-            .map(|name| name.replace('/', "."))),
-        TypeLocator::Declaration(handle) => {
-            let Some(file) = query::file(handle.source(), context.connection)? else {
+    match candidate {
+        TypeCandidate::Jvm { location } => {
+            Ok(jvm_query::class_name(location, context.connection)?
+                .map(|name| name.replace('/', ".")))
+        }
+        TypeCandidate::Declaration { node_index, .. } => {
+            let Some(file) = query::file(candidate.location(), context.connection)? else {
                 return Ok(None);
             };
             let mut names: Vec<_> = file
-                .iter_ancestors(handle.node_index())
+                .iter_ancestors(*node_index)
                 .filter_map(|entry| entry.node.kind().as_type()?.name())
                 .collect();
             names.reverse();
@@ -100,7 +100,7 @@ fn resolved_type_name(
                 .join(".");
             Ok(Some(name))
         }
-        TypeLocator::TypeParameter(_) => Ok(None),
+        TypeCandidate::TypeParameter { .. } => Ok(None),
     }
 }
 

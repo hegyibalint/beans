@@ -2,7 +2,7 @@ use beans_core::location::Location;
 use beans_lang_java::{
     lower_into,
     model::{File, nodes::NodeIndex},
-    semantics::resolution::{Context, TypeCandidate, TypeLocator, resolve_supertype},
+    semantics::resolution::{Context, TypeCandidate, resolve_supertype},
 };
 
 use super::type_index;
@@ -28,10 +28,10 @@ fn members_declared_in_the_owners_body_are_not_in_supertype_scope() {
 
     let result = resolve_declared_superclass(&file, child);
 
-    let TypeLocator::Declaration(handle) = result.locator else {
+    let TypeCandidate::Declaration { node_index, .. } = &result else {
         panic!("expected one Java declaration, got {result:?}");
     };
-    assert_eq!(handle.node_index(), type_index(&file, &["Outer", "Base"]));
+    assert_eq!(*node_index, type_index(&file, &["Outer", "Base"]));
 }
 
 #[test]
@@ -41,9 +41,9 @@ fn owner_type_parameters_are_in_supertype_scope() {
 
     let result = resolve_declared_superclass(&file, child);
 
-    let TypeLocator::TypeParameter(handle) = result.locator else {
+    let TypeCandidate::TypeParameter { node_index, .. } = &result else {
         panic!("expected one Java type parameter, got {result:?}");
     };
-    assert_eq!(handle.owner().node_index(), child);
-    assert_eq!(handle.parameter(&file).unwrap().name.value(), "Base");
+    assert_eq!(*node_index, child);
+    assert_eq!(result.type_parameter(&file).unwrap().name.value(), "Base");
 }

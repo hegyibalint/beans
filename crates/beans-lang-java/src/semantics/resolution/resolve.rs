@@ -5,8 +5,8 @@ use crate::model::{
 use beans_core::ranges::Spanned;
 
 use super::{
-    Context, ResolutionFailure, TypeCandidate, TypeLocator, TypeParameterHandle,
-    iterators::local_declaration_handle,
+    Context, ResolutionFailure, TypeCandidate,
+    iterators::local_declaration_index,
     lookup::{lookup_downward, lookup_external, lookup_upward, lookup_upward_from_type_header},
     result::{classify_candidates, push_unique_candidate},
     validation::{validate_candidate_use, validate_resolution},
@@ -14,7 +14,8 @@ use super::{
 
 #[derive(Default)]
 pub(super) struct State {
-    visiting_type_parameters: Vec<TypeParameterHandle>,
+    /// Only `TypeCandidate::TypeParameter` values are stored.
+    visiting_type_parameters: Vec<TypeCandidate>,
 }
 
 pub fn resolve(ctx: &Context<'_>) -> Result<TypeCandidate, ResolutionFailure> {
@@ -87,20 +88,19 @@ fn resolve_remaining_segments(
         return Ok(candidate_segment);
     }
 
-    if let TypeLocator::TypeParameter(parameter) = &candidate_segment.locator {
+    if matches!(candidate_segment, TypeCandidate::TypeParameter { .. }) {
         validate_candidate_use(ctx, &candidate_segment)?;
-        return resolve_through_type_parameter(ctx, parameter, remaining_segments, state);
+        return resolve_through_type_parameter(ctx, &candidate_segment, remaining_segments, state);
     }
 
-    let parent = local_declaration_handle(ctx, &candidate_segment)
-        .map(|handle| handle.node_index())
-        .ok_or(ResolutionFailure::Partial)?;
+    let parent =
+        local_declaration_index(ctx, &candidate_segment).ok_or(ResolutionFailure::Partial)?;
     lookup_downward(ctx, parent, remaining_segments, state)?.ok_or(ResolutionFailure::Partial)
 }
 
 fn resolve_through_type_parameter(
     ctx: &Context<'_>,
-    parameter: &TypeParameterHandle,
+    parameter: &TypeCandidate,
     remaining: &[Spanned<TypeNameComponent>],
     state: &mut State,
 ) -> Result<TypeCandidate, ResolutionFailure> {
@@ -112,8 +112,9 @@ fn resolve_through_type_parameter(
     state.visiting_type_parameters.push(parameter.clone());
 
     let result = (|| {
+        let owner = parameter.source_index().ok_or(ResolutionFailure::Partial)?;
         let parameter_declaration = parameter
-            .parameter(ctx.file)
+            .type_parameter(ctx.file)
             .ok_or(ResolutionFailure::Partial)?;
         let mut candidates = Vec::new();
 
@@ -128,7 +129,7 @@ fn resolve_through_type_parameter(
             let substituted = TypeRef::Named {
                 segments: segments.iter().chain(remaining).cloned().collect(),
             };
-            let bound_ctx = ctx.for_type_ref(parameter.owner().node_index(), &substituted);
+            let bound_ctx = ctx.for_type_ref(owner, &substituted);
 
             match resolve_supertype_with_state(&bound_ctx, state) {
                 Ok(candidate) => push_unique_candidate(&mut candidates, candidate),

@@ -9,9 +9,17 @@ use rusqlite::Connection;
 
 use crate::{
     engine::JavaLanguage,
-    model::{File, nodes::NodeKind, references::TypeRef, type_references::find_in_reference},
+    model::{
+        File,
+        nodes::{NodeIndex, NodeKind},
+        references::TypeRef,
+        type_references::find_in_reference,
+    },
     query,
-    semantics::resolution::{Context, ResolutionFailure, TypeCandidate, TypeLocator, resolve},
+    semantics::{
+        DeclarationHandle,
+        resolution::{Context, ResolutionFailure, TypeCandidate, resolve},
+    },
 };
 
 use super::JavaFeatureContext;
@@ -51,17 +59,46 @@ impl<'request>
             Err(ResolutionFailure::Query(error)) => return Err(error),
             Err(_) => return Ok(None),
         };
-        let target = match candidate.locator {
-            TypeLocator::Declaration(_) | TypeLocator::TypeParameter(_) => {
-                Some(candidate.provenance.origin)
+        let target = match candidate {
+            TypeCandidate::Declaration {
+                source, node_index, ..
+            } => {
+                let handle = DeclarationHandle::new(source.clone(), node_index);
+                query::declaration(&handle, context.connection)?
+                    .and_then(|declaration| declaration.name)
+                    .map(|name| SourceSpan::new(source, name.range()))
             }
-            TypeLocator::Jvm(_) => None,
+            TypeCandidate::TypeParameter {
+                source,
+                node_index,
+                index,
+            } => type_parameter_name(&source, node_index, index, context.connection)?
+                .map(|range| SourceSpan::new(source, range)),
+            TypeCandidate::Jvm { .. } => None,
         };
         Ok(target.map(|target| NavigationResult {
             origin_range,
             target,
         }))
     }
+}
+
+/// The name range of a type parameter, read from the model owning its declaration.
+fn type_parameter_name(
+    source: &Location,
+    owner: NodeIndex,
+    index: usize,
+    connection: &Connection,
+) -> Result<Option<ByteRange>, String> {
+    Ok(query::file(source, connection)?.and_then(|file| {
+        let parameter = file
+            .node(owner)?
+            .kind()
+            .as_type()?
+            .type_parameters
+            .get(index)?;
+        Some(parameter.name.range())
+    }))
 }
 
 /// A type parameter declaration already identifies its own definition (JLS §4.4).

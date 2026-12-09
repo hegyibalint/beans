@@ -2,7 +2,7 @@ use beans_core::{location::Location, names::Name};
 use beans_engine::storage::{open, open_or_create};
 use beans_lang_java::{
     lower_into,
-    semantics::resolution::{TypeCandidate, TypeLocator, query},
+    semantics::resolution::{TypeCandidate, query},
     storage as java_storage,
 };
 use beans_platform_jvm::storage as jvm_storage;
@@ -24,16 +24,7 @@ fn java_and_jvm_queries_share_a_snapshot_across_replacement_and_deletion() {
         let candidates = query::find_types(&old, &transaction).unwrap();
         assert!(matches!(
             candidates.as_slice(),
-            [
-                TypeCandidate {
-                    locator: TypeLocator::Declaration(_),
-                    ..
-                },
-                TypeCandidate {
-                    locator: TypeLocator::Jvm(_),
-                    ..
-                }
-            ]
+            [TypeCandidate::Declaration { .. }, TypeCandidate::Jvm { .. }]
         ));
 
         publish("New", &mut writer);
@@ -47,16 +38,7 @@ fn java_and_jvm_queries_share_a_snapshot_across_replacement_and_deletion() {
         let candidates = query::find_types(&new, &transaction).unwrap();
         assert!(matches!(
             candidates.as_slice(),
-            [
-                TypeCandidate {
-                    locator: TypeLocator::Declaration(_),
-                    ..
-                },
-                TypeCandidate {
-                    locator: TypeLocator::Jvm(_),
-                    ..
-                }
-            ]
+            [TypeCandidate::Declaration { .. }, TypeCandidate::Jvm { .. }]
         ));
 
         let publication = writer.transaction().unwrap();

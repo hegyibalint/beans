@@ -5,10 +5,10 @@ use crate::model::{
 use beans_core::ranges::Spanned;
 
 use super::super::{
-    Context, ResolutionFailure, TypeCandidate, TypeLocator,
+    Context, ResolutionFailure, TypeCandidate,
     iterators::{
         iter_declared_member_types, iter_direct_supertype_refs, iter_enclosing_types,
-        iter_type_parameters, iter_types_below, local_declaration_handle, local_type_candidate,
+        iter_type_parameters, iter_types_below, local_declaration_index, local_type_candidate,
     },
     resolve::{State, resolve_supertype_with_state},
     result::{classify_candidates, push_unique_candidate},
@@ -97,9 +97,7 @@ pub(in crate::semantics::resolution) fn lookup_downward(
         return Ok(Some(candidate));
     }
 
-    let child = local_declaration_handle(ctx, &candidate)
-        .map(|handle| handle.node_index())
-        .ok_or(ResolutionFailure::Partial)?;
+    let child = local_declaration_index(ctx, &candidate).ok_or(ResolutionFailure::Partial)?;
     let candidate =
         lookup_downward(ctx, child, remaining, state)?.ok_or(ResolutionFailure::Partial)?;
     Ok(Some(candidate))
@@ -149,23 +147,21 @@ fn lookup_inherited_member_types(
     ctx: &Context<'_>,
     owner: &TypeCandidate,
     segment: &TypeNameComponent,
-    visiting: &mut Vec<TypeLocator>,
+    visiting: &mut Vec<NodeIndex>,
     state: &mut State,
 ) -> Result<Vec<TypeCandidate>, ResolutionFailure> {
-    if visiting.contains(&owner.locator) {
+    // Only local declarations expose supertypes to this lookup.
+    let Some(owner_index) = local_declaration_index(ctx, owner) else {
+        return Ok(Vec::new());
+    };
+    if visiting.contains(&owner_index) {
         // Circular inheritance is invalid (JLS §8.1.5, §9.1.3). Until lookup can
         // retain branch diagnostics beside candidates, this branch contributes none.
         return Ok(Vec::new());
     }
-    visiting.push(owner.locator.clone());
+    visiting.push(owner_index);
 
     let mut candidates = Vec::new();
-    let Some(owner_index) = local_declaration_handle(ctx, owner).map(|handle| handle.node_index())
-    else {
-        visiting.pop();
-        return Ok(candidates);
-    };
-
     for type_ref in iter_direct_supertype_refs(ctx, owner) {
         let supertype_ctx = ctx.for_type_ref(owner_index, type_ref);
         let supertype = match resolve_supertype_with_state(&supertype_ctx, state) {
@@ -195,15 +191,18 @@ fn lookup_inherited_member_types(
 }
 
 fn is_inherited_member_type(ctx: &Context<'_>, candidate: &TypeCandidate) -> bool {
-    let TypeLocator::Declaration(handle) = &candidate.locator else {
+    let TypeCandidate::Declaration {
+        source, node_index, ..
+    } = candidate
+    else {
         return false;
     };
-    if handle.source() != ctx.source {
+    if source != ctx.source {
         return false;
     }
 
     ctx.file
-        .node(handle.node_index())
+        .node(*node_index)
         .and_then(|node| node.kind().as_type())
         .is_some_and(|declaration| !declaration.access.contains(&AccessLevel::Private))
 }
@@ -213,13 +212,13 @@ fn candidate_name<'a>(ctx: &'a Context<'_>, candidate: &TypeCandidate) -> Option
         return None;
     }
 
-    match &candidate.locator {
-        TypeLocator::Declaration(handle) => {
-            ctx.file.node(handle.node_index())?.kind().as_type()?.name()
+    match candidate {
+        TypeCandidate::Declaration { node_index, .. } => {
+            ctx.file.node(*node_index)?.kind().as_type()?.name()
         }
-        TypeLocator::TypeParameter(handle) => handle
-            .parameter(ctx.file)
+        TypeCandidate::TypeParameter { .. } => candidate
+            .type_parameter(ctx.file)
             .map(|parameter| parameter.name.value().as_str()),
-        TypeLocator::Jvm(_) => None,
+        TypeCandidate::Jvm { .. } => None,
     }
 }

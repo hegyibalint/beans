@@ -112,15 +112,24 @@ fn find_candidates(
 
     let mut matched = Vec::new();
     for candidate in candidates {
-        let provenance = matcher.match_locations(
-            ctx.source,
-            std::slice::from_ref(&candidate.provenance.origin),
-        );
-        for provenance in provenance {
-            matched.push(TypeCandidate {
-                locator: candidate.locator.clone(),
-                provenance,
-            });
+        match candidate {
+            // Only a source declaration is admitted through an artifact.
+            TypeCandidate::Declaration {
+                source, node_index, ..
+            } => {
+                for via in matcher.routes(ctx.source, &source) {
+                    matched.push(TypeCandidate::Declaration {
+                        source: source.clone(),
+                        node_index,
+                        via,
+                    });
+                }
+            }
+            candidate => {
+                if matcher.admits(ctx.source, candidate.location()) {
+                    matched.push(candidate);
+                }
+            }
         }
     }
     Ok(matched)

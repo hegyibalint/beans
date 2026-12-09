@@ -3,7 +3,7 @@ use crate::model::nodes::{
     types::{Kind, Modifier},
 };
 
-use super::{Context, ResolutionFailure, TypeCandidate, TypeLocator, TypeParameterHandle};
+use super::{Context, ResolutionFailure, TypeCandidate};
 
 pub(super) fn validate_resolution(
     ctx: &Context<'_>,
@@ -24,24 +24,24 @@ fn validate_type_parameter_usage(
     ctx: &Context<'_>,
     resolution: &TypeCandidate,
 ) -> Result<(), ResolutionFailure> {
-    let TypeLocator::TypeParameter(parameter) = &resolution.locator else {
+    if !matches!(resolution, TypeCandidate::TypeParameter { .. }) {
         return Ok(());
-    };
+    }
 
-    if type_parameter_is_usable(ctx, parameter) {
+    if type_parameter_is_usable(ctx, resolution) {
         Ok(())
     } else {
         Err(ResolutionFailure::IllegalTypeParameterUse(
-            parameter.clone(),
+            resolution.clone(),
         ))
     }
 }
 
-fn type_parameter_is_usable(ctx: &Context<'_>, parameter: &TypeParameterHandle) -> bool {
+fn type_parameter_is_usable(ctx: &Context<'_>, parameter: &TypeCandidate) -> bool {
     let enclosing_types = enclosing_type_indices(ctx);
-    let Some(owner_position) = enclosing_types
-        .iter()
-        .position(|index| *index == parameter.owner().node_index())
+    let Some(owner_position) = parameter
+        .source_index()
+        .and_then(|owner| enclosing_types.iter().position(|index| *index == owner))
     else {
         return false;
     };

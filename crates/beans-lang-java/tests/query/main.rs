@@ -10,7 +10,10 @@ use beans_lang_java::{
     lowering::lower_into,
     model::nodes::NodeKind,
     query,
-    semantics::resolution::{Context, TypeLocator, resolve},
+    semantics::{
+        DeclarationHandle,
+        resolution::{Context, TypeCandidate, resolve},
+    },
 };
 
 #[test]
@@ -35,9 +38,15 @@ fn stored_models_can_be_resolved_using_the_engines_query() {
         .expect("expected target field");
 
     let ctx = Context::new(&file, &source, node_index, type_ref.value());
-    let TypeLocator::Declaration(declaration) = resolve(&ctx).unwrap().locator else {
+    let TypeCandidate::Declaration {
+        source: declaration_source,
+        node_index,
+        ..
+    } = resolve(&ctx).unwrap()
+    else {
         panic!("expected a Java declaration");
     };
+    let declaration = DeclarationHandle::new(declaration_source, node_index);
     let target = query::declaration(&declaration, &engine.connection)
         .unwrap()
         .expect("expected a readable declaration handle");
@@ -72,9 +81,15 @@ fn an_imported_type_resolves_to_another_stored_source_file() {
     let ctx = Context::new(&file, &use_source, field.0, field.1.declared_type.value())
         .with_connection(&engine.connection);
 
-    let TypeLocator::Declaration(handle) = resolve(&ctx).unwrap().locator else {
+    let TypeCandidate::Declaration {
+        source: handle_source,
+        node_index,
+        ..
+    } = resolve(&ctx).unwrap()
+    else {
         panic!("expected a stored Java type");
     };
+    let handle = DeclarationHandle::new(handle_source, node_index);
     assert_eq!(handle.source(), &target_source);
     assert_eq!(
         query::declaration(&handle, &engine.connection)
