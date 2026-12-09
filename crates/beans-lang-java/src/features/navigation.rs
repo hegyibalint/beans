@@ -68,12 +68,10 @@ impl<'request>
                     .and_then(|declaration| declaration.name)
                     .map(|name| SourceSpan::new(source, name.range()))
             }
-            TypeCandidate::TypeParameter {
-                source,
-                node_index,
-                index,
-            } => type_parameter_name(&source, node_index, index, context.connection)?
-                .map(|range| SourceSpan::new(source, range)),
+            TypeCandidate::TypeParameter { source, node_index } => {
+                type_parameter_name(&source, node_index, context.connection)?
+                    .map(|range| SourceSpan::new(source, range))
+            }
             TypeCandidate::Jvm { .. } => None,
         };
         Ok(target.map(|target| NavigationResult {
@@ -86,17 +84,11 @@ impl<'request>
 /// The name range of a type parameter, read from the model owning its declaration.
 fn type_parameter_name(
     source: &Location,
-    owner: NodeIndex,
-    index: usize,
+    node_index: NodeIndex,
     connection: &Connection,
 ) -> Result<Option<ByteRange>, String> {
     Ok(query::file(source, connection)?.and_then(|file| {
-        let parameter = file
-            .node(owner)?
-            .kind()
-            .as_type()?
-            .type_parameters
-            .get(index)?;
+        let parameter = file.node(node_index)?.kind().as_type_parameter()?;
         Some(parameter.name.range())
     }))
 }
@@ -104,8 +96,7 @@ fn type_parameter_name(
 /// A type parameter declaration already identifies its own definition (JLS §4.4).
 fn type_parameter_declaration_at(file: &File, offset: usize) -> Option<ByteRange> {
     file.iter_nodes()
-        .filter_map(|entry| entry.node.kind().as_type())
-        .flat_map(|declaration| &declaration.type_parameters)
+        .filter_map(|entry| entry.node.kind().as_type_parameter())
         .map(|parameter| parameter.name.range())
         .find(|range| range.contains(offset) || range.end() == offset)
 }

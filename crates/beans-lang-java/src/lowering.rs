@@ -71,6 +71,7 @@ fn lower_type_declaration(
     );
 
     let mut declaration = TypeDeclaration::new(lower_type_kind(node)?);
+    let mut parameters = Vec::new();
     let mut body = None;
 
     let mut cursor = node.walk();
@@ -95,11 +96,7 @@ fn lower_type_declaration(
                 declaration.name =
                     node_text(child, content).map(|name| Spanned::new(name, byte_range(child)));
             }
-            "type_parameters" => {
-                declaration
-                    .type_parameters
-                    .extend(lower_type_parameters(content, child));
-            }
+            "type_parameters" => parameters = lower_type_parameters(content, child),
             "superclass" => {
                 declaration.declared_superclass = lower_single_type_clause(content, child);
             }
@@ -118,6 +115,11 @@ fn lower_type_declaration(
     }
 
     let declaration = file.add_node(parent, NodeKind::Type(declaration));
+
+    // Each parameter is a node so its declaration has a single address.
+    for parameter in parameters {
+        file.add_node(declaration, NodeKind::TypeParameter(parameter));
+    }
 
     if let Some(body) = body {
         lower_type_body(content, body, declaration, file);

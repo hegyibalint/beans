@@ -3,7 +3,7 @@ use beans_lang_java::{
     semantics::resolution::{ResolutionFailure, TypeCandidate},
 };
 
-use super::{resolve_field, type_index};
+use super::{declared_by, resolve_field, type_index};
 
 #[test]
 fn a_type_parameter_across_a_static_nested_class_boundary_is_invalid() {
@@ -15,10 +15,7 @@ fn a_type_parameter_across_a_static_nested_class_boundary_is_invalid() {
     let Err(ResolutionFailure::IllegalTypeParameterUse(parameter)) = result else {
         panic!("expected an illegal type-parameter use, got {result:?}");
     };
-    let TypeCandidate::TypeParameter { node_index, .. } = &parameter else {
-        panic!("expected one Java type parameter");
-    };
-    assert_eq!(*node_index, outer);
+    assert_eq!(declared_by(&file, &parameter), outer);
     assert_eq!(parameter.type_parameter(&file).unwrap().name.value(), "T");
 }
 
@@ -30,10 +27,7 @@ fn an_inner_class_can_use_a_type_parameter_of_its_static_enclosing_class() {
 
     let result = resolve_field(&file, "target").unwrap();
 
-    let TypeCandidate::TypeParameter { node_index, .. } = &result else {
-        panic!("expected one Java type parameter");
-    };
-    assert_eq!(*node_index, nested);
+    assert_eq!(declared_by(&file, &result), nested);
     assert_eq!(result.type_parameter(&file).unwrap().name.value(), "U");
 }
 
@@ -49,10 +43,7 @@ fn a_second_static_boundary_blocks_an_intermediate_type_parameter() {
     let Err(ResolutionFailure::IllegalTypeParameterUse(parameter)) = result else {
         panic!("expected an illegal type-parameter use, got {result:?}");
     };
-    let TypeCandidate::TypeParameter { node_index, .. } = &parameter else {
-        panic!("expected one Java type parameter");
-    };
-    assert_eq!(*node_index, first);
+    assert_eq!(declared_by(&file, &parameter), first);
 }
 
 #[test]

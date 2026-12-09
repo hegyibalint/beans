@@ -25,22 +25,19 @@ impl File {
 pub(crate) fn type_reference_at(file: &File, offset: usize) -> Option<TypeReferenceOccurrence<'_>> {
     file.iter_nodes().find_map(|entry| match entry.node.kind() {
         NodeKind::Type(declaration) => declaration
-            .type_parameters
-            .iter()
-            .flat_map(|parameter| &parameter.bounds)
-            .find_map(|bound| find_in_bound(bound, offset))
-            .or_else(|| {
-                declaration
-                    .declared_superclass
-                    .as_ref()
-                    .and_then(|reference| find_in_reference(reference, offset))
-            })
+            .declared_superclass
+            .as_ref()
+            .and_then(|reference| find_in_reference(reference, offset))
             .or_else(|| {
                 declaration
                     .declared_superinterfaces
                     .iter()
                     .find_map(|reference| find_in_reference(reference, offset))
             }),
+        NodeKind::TypeParameter(parameter) => parameter
+            .bounds
+            .iter()
+            .find_map(|bound| find_in_bound(bound, offset)),
         NodeKind::Field(declaration) => find_in_reference(&declaration.declared_type, offset),
         _ => None,
     })

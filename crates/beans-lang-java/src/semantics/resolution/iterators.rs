@@ -34,17 +34,14 @@ pub(super) fn iter_type_parameters(
     let Some(owner) = local_declaration_index(ctx, owner) else {
         return Vec::new().into_iter();
     };
-    let Some(declaration) = ctx.file.node(owner).and_then(|node| node.kind().as_type()) else {
-        return Vec::new().into_iter();
-    };
-
-    let count = declaration.type_parameters.len();
     let source = ctx.source.clone();
-    (0..count)
-        .map(|index| TypeCandidate::TypeParameter {
+
+    ctx.file
+        .iter_children(owner)
+        .filter(|entry| entry.node.kind().as_type_parameter().is_some())
+        .map(|entry| TypeCandidate::TypeParameter {
             source: source.clone(),
-            node_index: owner,
-            index,
+            node_index: entry.index,
         })
         .collect::<Vec<_>>()
         .into_iter()

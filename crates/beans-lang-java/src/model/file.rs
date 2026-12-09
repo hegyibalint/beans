@@ -37,11 +37,6 @@ impl File {
         self.nodes.get(index.as_usize())
     }
 
-    pub fn is_top_level(&self, index: NodeIndex) -> bool {
-        self.node(index)
-            .is_some_and(|node| node.parent() == Some(Self::ROOT_NODE_ID))
-    }
-
     pub fn iter_nodes(&self) -> impl Iterator<Item = NodeEntry<'_>> + '_ {
         self.nodes
             .iter()
@@ -189,17 +184,6 @@ mod tests {
         assert!(root.iter_children().next().is_none());
         assert_eq!(file.iter_nodes().count(), 1);
         assert!(file.node(NodeIndex::new(1)).is_none());
-    }
-
-    #[test]
-    fn top_level_nodes_are_direct_children_of_the_compilation_unit() {
-        let mut file = File::new();
-        let top_level = file.add_node(File::ROOT_NODE_ID, NodeKind::Block);
-        let nested = file.add_node(top_level, NodeKind::Block);
-        assert!(!file.is_top_level(File::ROOT_NODE_ID));
-        assert!(file.is_top_level(top_level));
-        assert!(!file.is_top_level(nested));
-        assert!(!file.is_top_level(NodeIndex::new(10)));
     }
 
     #[test]

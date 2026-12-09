@@ -43,6 +43,13 @@ fn resolve_field(file: &File, field_name: &str) -> Result<TypeCandidate, Resolut
     resolve(&ctx)
 }
 
+/// The type declaring a type-parameter candidate.
+fn declared_by(file: &File, candidate: &TypeCandidate) -> NodeIndex {
+    candidate
+        .declaring_type(file)
+        .expect("expected one Java type parameter")
+}
+
 fn resolved_java_index(result: TypeCandidate) -> NodeIndex {
     let TypeCandidate::Declaration { node_index, .. } = result else {
         panic!("expected one Java declaration");

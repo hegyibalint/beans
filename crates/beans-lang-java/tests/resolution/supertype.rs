@@ -5,7 +5,7 @@ use beans_lang_java::{
     semantics::resolution::{Context, TypeCandidate, resolve_supertype},
 };
 
-use super::type_index;
+use super::{declared_by, type_index};
 
 fn resolve_declared_superclass(file: &File, owner: NodeIndex) -> TypeCandidate {
     let declaration = file.node(owner).unwrap().kind().as_type().unwrap();
@@ -41,9 +41,6 @@ fn owner_type_parameters_are_in_supertype_scope() {
 
     let result = resolve_declared_superclass(&file, child);
 
-    let TypeCandidate::TypeParameter { node_index, .. } = &result else {
-        panic!("expected one Java type parameter, got {result:?}");
-    };
-    assert_eq!(*node_index, child);
+    assert_eq!(declared_by(&file, &result), child);
     assert_eq!(result.type_parameter(&file).unwrap().name.value(), "Base");
 }

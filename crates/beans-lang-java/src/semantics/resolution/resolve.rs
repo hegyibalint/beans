@@ -112,7 +112,9 @@ fn resolve_through_type_parameter(
     state.visiting_type_parameters.push(parameter.clone());
 
     let result = (|| {
-        let owner = parameter.source_index().ok_or(ResolutionFailure::Partial)?;
+        let owner = parameter
+            .declaring_type(ctx.file)
+            .ok_or(ResolutionFailure::Partial)?;
         let parameter_declaration = parameter
             .type_parameter(ctx.file)
             .ok_or(ResolutionFailure::Partial)?;

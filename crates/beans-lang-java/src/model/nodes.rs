@@ -2,7 +2,11 @@ pub mod fields;
 pub mod methods;
 pub mod types;
 
-use self::{fields::FieldDeclaration, methods::MethodDeclaration, types::TypeDeclaration};
+use self::{
+    fields::FieldDeclaration,
+    methods::MethodDeclaration,
+    types::{TypeDeclaration, TypeParameter},
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -22,6 +26,7 @@ impl NodeIndex {
 pub enum NodeKind {
     CompilationUnit,
     Type(TypeDeclaration),
+    TypeParameter(TypeParameter),
     Field(FieldDeclaration),
     Method(MethodDeclaration),
     Block,
@@ -31,6 +36,13 @@ impl NodeKind {
     pub fn as_type(&self) -> Option<&TypeDeclaration> {
         match self {
             Self::Type(declaration) => Some(declaration),
+            _ => None,
+        }
+    }
+
+    pub fn as_type_parameter(&self) -> Option<&TypeParameter> {
+        match self {
+            Self::TypeParameter(parameter) => Some(parameter),
             _ => None,
         }
     }

@@ -40,7 +40,7 @@ fn validate_type_parameter_usage(
 fn type_parameter_is_usable(ctx: &Context<'_>, parameter: &TypeCandidate) -> bool {
     let enclosing_types = enclosing_type_indices(ctx);
     let Some(owner_position) = parameter
-        .source_index()
+        .declaring_type(ctx.file)
         .and_then(|owner| enclosing_types.iter().position(|index| *index == owner))
     else {
         return false;

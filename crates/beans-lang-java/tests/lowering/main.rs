@@ -1,7 +1,10 @@
 use beans_core::ranges::{ByteRange, Spanned};
 use beans_lang_java::model::{
     File,
-    nodes::{NodeIndex, types::TypeDeclaration},
+    nodes::{
+        NodeIndex,
+        types::{TypeDeclaration, TypeParameter},
+    },
     references::{TypeNameComponent, TypeRef},
 };
 
@@ -22,6 +25,13 @@ fn find_type_declarations<'a>(file: &'a File, name: &str) -> Vec<TypeEntry<'a>> 
                 declaration,
             })
         })
+        .collect()
+}
+
+/// A type's parameters in declaration order.
+fn type_parameters(file: &File, declaration: NodeIndex) -> Vec<&TypeParameter> {
+    file.iter_children(declaration)
+        .filter_map(|entry| entry.node.kind().as_type_parameter())
         .collect()
 }
 

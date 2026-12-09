@@ -3,7 +3,7 @@ use beans_lang_java::{
     semantics::resolution::{ResolutionFailure, TypeCandidate},
 };
 
-use super::{resolve_field, resolved_java_index, type_index};
+use super::{declared_by, resolve_field, resolved_java_index, type_index};
 
 #[test]
 fn simple_name_resolves_to_a_member_of_the_enclosing_type() {
@@ -33,10 +33,7 @@ fn class_type_parameter_is_a_java_candidate() {
 
     let resolved = resolve_field(&file, "value").unwrap();
 
-    let TypeCandidate::TypeParameter { node_index, .. } = &resolved else {
-        panic!("expected one Java type parameter");
-    };
-    assert_eq!(*node_index, outer);
+    assert_eq!(declared_by(&file, &resolved), outer);
     assert_eq!(resolved.type_parameter(&file).unwrap().name.value(), "T");
 }
 
@@ -57,10 +54,7 @@ fn nearer_type_parameter_wins_over_an_outer_member() {
 
     let resolved = resolve_field(&file, "value").unwrap();
 
-    let TypeCandidate::TypeParameter { node_index, .. } = &resolved else {
-        panic!("expected one Java type parameter");
-    };
-    assert_eq!(*node_index, inner);
+    assert_eq!(declared_by(&file, &resolved), inner);
 }
 
 #[test]

@@ -235,6 +235,13 @@ fn node_header(kind: &NodeKind) -> String {
     match kind {
         NodeKind::CompilationUnit => "compilation unit".to_owned(),
         NodeKind::Type(declaration) => type_declaration_header(declaration),
+        NodeKind::TypeParameter(parameter) => {
+            let mut rendered = format!("type parameter {}", parameter.name.value());
+            for bound in &parameter.bounds {
+                write!(rendered, " {}", bound_of(bound)).expect("writing to a string cannot fail");
+            }
+            rendered
+        }
         NodeKind::Field(field) => {
             format!("field {}: {}", field.name, type_ref(&field.declared_type))
         }
@@ -264,23 +271,6 @@ fn type_declaration_header(declaration: &TypeDeclaration) -> String {
             .unwrap_or("<unnamed>")
     )
     .expect("writing to a string cannot fail");
-
-    if !declaration.type_parameters.is_empty() {
-        let parameters = declaration
-            .type_parameters
-            .iter()
-            .map(|parameter| {
-                let mut rendered = parameter.name.value().clone();
-                for bound in &parameter.bounds {
-                    write!(rendered, " {}", bound_of(bound))
-                        .expect("writing to a string cannot fail");
-                }
-                rendered
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        write!(rendered, "<{parameters}>").expect("writing to a string cannot fail");
-    }
 
     rendered
 }

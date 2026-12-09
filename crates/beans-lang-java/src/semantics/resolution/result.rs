@@ -18,10 +18,8 @@ pub enum TypeCandidate {
     /// A type parameter of a type enclosing the occurrence (JLS §6.3).
     TypeParameter {
         source: Location,
-        /// The declaring type, whose `type_parameters` holds this one.
+        /// The parameter's own declaration node.
         node_index: NodeIndex,
-        /// Position in the declaring type's `type_parameters`, not in the file's nodes.
-        index: usize,
     },
     /// A class known only through its compiled form.
     Jvm { location: Location },
@@ -36,14 +34,12 @@ impl TypeCandidate {
         }
     }
 
-    /// The node owning this definition in its source model.
-    pub fn source_index(&self) -> Option<NodeIndex> {
-        match self {
-            Self::Declaration { node_index, .. } | Self::TypeParameter { node_index, .. } => {
-                Some(*node_index)
-            }
-            Self::Jvm { .. } => None,
-        }
+    /// The type declaring this parameter, when the candidate is one.
+    pub fn declaring_type(&self, file: &File) -> Option<NodeIndex> {
+        let Self::TypeParameter { node_index, .. } = self else {
+            return None;
+        };
+        file.node(*node_index)?.parent()
     }
 
     /// The admission route, for candidates that are admitted through an artifact.
@@ -55,17 +51,10 @@ impl TypeCandidate {
     }
 
     pub fn type_parameter<'a>(&self, file: &'a File) -> Option<&'a TypeParameter> {
-        let Self::TypeParameter {
-            node_index, index, ..
-        } = self
-        else {
+        let Self::TypeParameter { node_index, .. } = self else {
             return None;
         };
-        file.node(*node_index)?
-            .kind()
-            .as_type()?
-            .type_parameters
-            .get(*index)
+        file.node(*node_index)?.kind().as_type_parameter()
     }
 }
 
@@ -119,7 +108,6 @@ mod tests {
         let parameter = TypeCandidate::TypeParameter {
             source: source.clone(),
             node_index,
-            index: 0,
         };
         let binary =
             Location::file("/artifact").entry(LocationEntry::Container("p/Example.class".into()));
@@ -154,7 +142,6 @@ mod tests {
             TypeCandidate::TypeParameter {
                 source: source.clone(),
                 node_index,
-                index: 0,
             }
             .via(),
             None
