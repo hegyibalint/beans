@@ -1,142 +1,207 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use fluent_uri::Uri;
 use serde::{Deserialize, Serialize};
 
-/// Stored as a JSON array in `models.location`, without an `entries` wrapper.
+mod uri;
+
+/// Identifies a resource, either by a path from the host filesystem or by a client-supplied key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Location {
-    pub entries: Vec<LocationEntry>,
+pub enum Location {
+    /// Describes how to reach _something_ on a filesystem.
+    /// Its URI representation uses the `beans:` scheme.
+    ///
+    /// See [`ResourcePath`] for examples of what the path can express.
+    Filesystem(ResourcePath),
+
+    /// Opaque client-supplied key for in-memory unsaved editor buffer.
+    Virtual(String),
 }
 
 impl Location {
-    pub fn file(path: impl Into<PathBuf>) -> Self {
-        Self::new(LocationEntry::File(path.into()))
+    /// Describes a filesystem path directly, without opening it.
+    pub fn from_file_path(path: impl Into<PathBuf>) -> Self {
+        ResourcePath::new(path).into()
     }
 
-    pub fn new(entry: LocationEntry) -> Self {
-        Self {
-            entries: vec![entry],
+    /// Encodes a filesystem location as a `beans:` URI, or returns a client URI unchanged.
+    pub fn to_uri(&self) -> Result<String, &'static str> {
+        match self {
+            Self::Filesystem(path) => path.to_uri(),
+            Self::Virtual(uri) => {
+                let scheme = uri_scheme(uri)?;
+                if scheme.eq_ignore_ascii_case("beans") || scheme.eq_ignore_ascii_case("file") {
+                    return Err("a virtual location cannot use a filesystem URI scheme");
+                }
+                Ok(uri.clone())
+            }
         }
     }
 
-    pub fn entry(&self, entry: LocationEntry) -> Self {
-        let mut child = self.clone();
-        child.entries.push(entry);
-        child
+    /// Decodes `beans:` as a filesystem location and preserves client virtual URIs.
+    /// Callers must translate `file:` URIs to host paths before constructing a location.
+    pub fn from_uri(uri: &str) -> Result<Self, &'static str> {
+        let scheme = uri_scheme(uri)?;
+        if scheme.eq_ignore_ascii_case("beans") {
+            return ResourcePath::from_uri(uri).map(Self::Filesystem);
+        }
+        if scheme.eq_ignore_ascii_case("file") {
+            return Err("convert a file URI to a host path before constructing a location");
+        }
+        Ok(Self::Virtual(uri.to_owned()))
+    }
+
+    pub fn to_json(&self) -> serde_json::Result<String> {
+        serde_json::to_string(self)
+    }
+
+    pub fn from_json(json: &str) -> serde_json::Result<Self> {
+        serde_json::from_str(json)
     }
 }
 
+impl From<ResourcePath> for Location {
+    fn from(path: ResourcePath) -> Self {
+        Self::Filesystem(path)
+    }
+}
+
+/// A (possibly nested) host filesystem path.
+///
+/// ## Structure
+///
+/// Every path starts at a `root` and can have zero or more `members`.
+/// Each member is resolved inside the container named by the previous step.
+/// A member can itself name a container, so the address can describe nested archives.
+///
+/// ### Example
+///
+/// For a class inside a dependency JAR bundled in a Spring Boot application,
+/// the structure looks like this (shown as TOML):
+///
+/// ```toml
+/// root = "/work/app.jar"
+/// members = [
+///     "BOOT-INF/lib/api.jar",  # Select the dependency JAR inside app.jar.
+///     "com/example/Foo.class", # Select the class inside api.jar.
+/// ]
+/// ```
+///
+/// ## String representation
+///
+/// [`Location::to_uri`] writes a filesystem address as a `beans:` URI:
+///
+/// | Resource                                    | URI                                                                |
+/// | ------------------------------------------- | ------------------------------------------------------------------ |
+/// | Standalone file (root only)                 | `beans:/work/Foo.java`                                             |
+/// | Class in the outer JAR (one member)         | `beans:/work/app.jar!/BOOT-INF/classes/com/example/Foo.class`      |
+/// | Class in a dependency JAR (two members)     | `beans:/work/app.jar!/BOOT-INF/lib/api.jar!/com/example/Foo.class` |
+/// | Standalone file in a directory named `wow!` | `beans:/work/wow!!/Foo.java`                                       |
+///
+/// - `!/` enters a container.
+/// - `!!` represents a literal bang.
+/// - After assembling the address, apply URI path percent-encoding to the whole
+///   address. The `!/` and `!!` sequences stay readable; for example, `My File.java`
+///   becomes `My%20File.java`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum LocationEntry {
-    File(PathBuf),
-    Virtual(String),
-    Container(String),
+pub struct ResourcePath {
+    root: PathBuf,
+    members: Vec<String>,
+}
+
+impl ResourcePath {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            members: Vec::new(),
+        }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn members(&self) -> &[String] {
+        &self.members
+    }
+
+    pub fn member(mut self, name: impl Into<String>) -> Self {
+        self.members.push(name.into());
+        self
+    }
+}
+
+fn uri_scheme(uri: &str) -> Result<&str, &'static str> {
+    Uri::parse(uri)
+        .map_err(|_| "invalid URI")?
+        .scheme()
+        .map(|scheme| scheme.as_str())
+        .ok_or("expected an absolute URI")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
 
     #[test]
-    fn file_constructor_preserves_the_path_as_the_first_entry() {
-        let path = PathBuf::from("relative/../library.jar");
-        let location = Location::file(path.clone());
-        assert_eq!(location.entries, vec![LocationEntry::File(path)]);
+    fn member_boundaries_are_part_of_identity() {
+        let root = ResourcePath::new("/work/app.zip");
+        let nested = root.clone().member("lib/api.jar").member("p/Foo.class");
+        assert_eq!(nested.root(), Path::new("/work/app.zip"));
+        assert_eq!(nested.members(), ["lib/api.jar", "p/Foo.class"]);
+        assert_ne!(nested, root.member("lib/api.jar/p/Foo.class"));
+    }
+
+    #[test]
+    fn json_preserves_filesystem_and_virtual_locations() {
+        for (location, json) in [
+            (
+                ResourcePath::new("relative/../sources.jar")
+                    .member("p/C.java")
+                    .into(),
+                r#"{"Filesystem":{"root":"relative/../sources.jar","members":["p/C.java"]}}"#,
+            ),
+            (
+                Location::Virtual("UNTITLED:My%20Type😀\"\\\n.java".into()),
+                r#"{"Virtual":"UNTITLED:My%20Type😀\"\\\n.java"}"#,
+            ),
+        ] {
+            assert_eq!(location.to_json().unwrap(), json);
+            assert_eq!(Location::from_json(json).unwrap(), location);
+        }
+    }
+
+    #[test]
+    fn uris_dispatch_between_filesystem_and_virtual_locations() {
+        let nested = Location::Filesystem(ResourcePath::new("/work/api.jar").member("p/Foo.class"));
+        let uri = "beans:/work/api.jar!/p/Foo.class";
+        assert_eq!(nested.to_uri().unwrap(), uri);
+        assert_eq!(Location::from_uri(uri), Ok(nested));
+
+        let uri = "UNTITLED:My%20Type.java";
+        let virtual_location = Location::Virtual(uri.into());
+        assert_eq!(virtual_location.to_uri().unwrap(), uri);
+        assert_eq!(Location::from_uri(uri), Ok(virtual_location));
+    }
+
+    #[test]
+    fn a_host_path_constructs_a_location_without_resolving_it() {
+        let path = "missing.java";
         assert_eq!(
-            Location::file("library.jar"),
-            Location::file(PathBuf::from("library.jar"))
+            Location::from_file_path(path),
+            Location::Filesystem(ResourcePath::new(path))
         );
+        assert!(Location::from_uri("file:///work/My%20Type.java").is_err());
     }
 
     #[test]
-    fn identical_entries_in_different_roots_are_distinct() {
-        let a = Location::file("/project/a.jar").entry(container("org/example/Foo.java"));
-        let b = Location::file("/project/b.jar").entry(container("org/example/Foo.java"));
-        assert_ne!(a, b);
-        assert_eq!(HashSet::from([a.clone(), a, b]).len(), 2);
-    }
-
-    #[test]
-    fn nesting_preserves_parent_identity_and_entry_boundaries() {
-        let root = Location::file("/project/app.zip");
-        let jar = root.entry(container("lib/a.jar"));
-        let class = jar.entry(container("org/example/Foo.class"));
-        assert_eq!(root.entries.len(), 1);
-        assert_eq!(jar.entries.len(), 2);
-        assert_eq!(
-            class.entries,
-            vec![
-                LocationEntry::File("/project/app.zip".into()),
-                container("lib/a.jar"),
-                container("org/example/Foo.class"),
-            ]
+    fn invalid_beans_uris_are_not_treated_as_virtual() {
+        assert!(Location::from_uri("beans:/work/api.jar!/").is_err());
+        assert!(Location::from_uri("p/Foo.class").is_err());
+        assert!(
+            Location::Virtual("beans:/work/api.jar".into())
+                .to_uri()
+                .is_err()
         );
-        assert_ne!(
-            class,
-            root.entry(container("lib/a.jar/org/example/Foo.class"))
-        );
-        assert_ne!(
-            class,
-            root.entry(container("org/example/Foo.class"))
-                .entry(container("lib/a.jar"))
-        );
-    }
-
-    #[test]
-    fn virtual_entries_preserve_the_complete_uri() {
-        let uri = "BEANS-jvm:///library/My%20Type.class";
-        let location = Location::new(LocationEntry::Virtual(uri.into()));
-        assert_eq!(location.entries, vec![LocationEntry::Virtual(uri.into())]);
-        assert_ne!(
-            location,
-            Location::new(LocationEntry::Virtual(
-                "beans-jvm:///library/My%20Type.class".into()
-            ))
-        );
-        assert_ne!(location, Location::file(uri));
-    }
-
-    #[test]
-    fn entry_kinds_are_part_of_identity() {
-        let value = "Example.java";
-        let locations = [
-            Location::new(LocationEntry::File(value.into())),
-            Location::new(LocationEntry::Virtual(value.into())),
-            Location::new(LocationEntry::Container(value.into())),
-        ];
-        assert_eq!(HashSet::from(locations).len(), 3);
-    }
-
-    #[test]
-    fn serde_preserves_location_structure_and_values() {
-        let location = Location::file("relative/../sources.jar")
-            .entry(container("p/C.java"))
-            .entry(LocationEntry::Virtual(
-                "UNTITLED:My%20Type😀\"\\\n.java".into(),
-            ));
-        let json = serde_json::to_value(&location).unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!([
-                {"File": "relative/../sources.jar"},
-                {"Container": "p/C.java"},
-                {"Virtual": "UNTITLED:My%20Type😀\"\\\n.java"},
-            ])
-        );
-        assert_eq!(serde_json::from_value::<Location>(json).unwrap(), location);
-    }
-
-    #[test]
-    fn serde_round_trips_empty_locations() {
-        let location = Location { entries: vec![] };
-        let json = serde_json::to_string(&location).unwrap();
-        assert_eq!(json, "[]");
-        assert_eq!(serde_json::from_str::<Location>(&json).unwrap(), location);
-    }
-
-    fn container(name: &str) -> LocationEntry {
-        LocationEntry::Container(name.into())
     }
 }
