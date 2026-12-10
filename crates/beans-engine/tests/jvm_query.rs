@@ -42,7 +42,7 @@ fn java_and_jvm_queries_share_a_snapshot_across_replacement_and_deletion() {
         ));
 
         let publication = writer.transaction().unwrap();
-        java_storage::remove(&Location::file("/Example.java"), &publication).unwrap();
+        java_storage::remove(&Location::from_file_path("/Example.java"), &publication).unwrap();
         jvm_storage::remove("/Example.class".as_ref(), &publication).unwrap();
         publication.commit().unwrap();
 
@@ -57,7 +57,7 @@ fn publish(name: &str, connection: &mut Connection) {
     let contents = format!("package p; class {name} {{}}");
     java_storage::store(
         &lower_into(&contents),
-        &Location::file("/Example.java"),
+        &Location::from_file_path("/Example.java"),
         &contents,
         &transaction,
     )
@@ -65,7 +65,7 @@ fn publish(name: &str, connection: &mut Connection) {
     jvm_storage::remove("/Example.class".as_ref(), &transaction).unwrap();
     jvm_storage::store(
         &class_model(&format!("p/{name}")),
-        &Location::file("/Example.class"),
+        &Location::from_file_path("/Example.class"),
         &transaction,
     )
     .unwrap();

@@ -17,6 +17,8 @@ class Demo {
     // Navigate to a class in another file.
     // Go to Definition should open `types/ExternalImportedType.java`.
     ExternalImportedType imported;
+    // Go to Definition on `String` opens the indexed JDK class listing.
+    String fromJdk;
     // Report an unresolved type.
     // The editor should underline `MissingType` as unresolved.
     MissingType missing;

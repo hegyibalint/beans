@@ -6,7 +6,7 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+fluent-uri.workspace = true
+percent-encoding.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true

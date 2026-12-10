@@ -136,7 +136,7 @@ fn command_imports_gradle_modules_while_language_requests_remain_responsive() {
     let engine = Engine::new(&root).unwrap();
     let modules = engine.modules().unwrap();
     assert_eq!(modules.len(), 1);
-    let source = Location::file(root.join("src/main/java/Use.java"));
+    let source = Location::from_file_path(root.join("src/main/java/Use.java"));
     assert_eq!(
         modules[0]
             .classpaths

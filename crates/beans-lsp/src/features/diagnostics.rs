@@ -1,7 +1,8 @@
 use beans_engine::diagnostics::DiagnosticSeverity;
-use lsp_types::{Diagnostic, NumberOrString, PublishDiagnosticsParams, Range};
+use lsp_types::{Diagnostic, NumberOrString, PublishDiagnosticsParams};
 
 use super::{Features, source_locations::resource_for_uri};
+use crate::coordinates::to_lsp_range;
 
 impl Features {
     pub(crate) fn diagnostics(&self) -> Result<Vec<PublishDiagnosticsParams>, String> {
@@ -20,10 +21,7 @@ impl Features {
                     .into_iter()
                     .filter_map(|diagnostic| {
                         Some(Diagnostic {
-                            range: Range::new(
-                                document.position(diagnostic.range.start())?,
-                                document.position(diagnostic.range.end())?,
-                            ),
+                            range: to_lsp_range(&document.text, diagnostic.range)?,
                             severity: Some(match diagnostic.severity {
                                 DiagnosticSeverity::Error => lsp_types::DiagnosticSeverity::ERROR,
                             }),

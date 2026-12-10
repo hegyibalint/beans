@@ -38,7 +38,7 @@ fn resolve_field(file: &File, field_name: &str) -> Result<TypeCandidate, Resolut
             _ => None,
         })
         .expect("expected field");
-    let source = Location::file("/Test.java");
+    let source = Location::from_file_path("/Test.java");
     let ctx = Context::new(file, &source, index, field.declared_type.value());
     resolve(&ctx)
 }

@@ -19,7 +19,7 @@ use beans_lang_java::{
 #[test]
 fn stored_models_can_be_resolved_using_the_engines_query() {
     let mut engine = Models::new();
-    let source = Location::file("/src/app/Use.java");
+    let source = Location::from_file_path("/src/app/Use.java");
     engine.store(
         lower_into("package app; class Target {} class Use { Target target; }"),
         source.clone(),
@@ -58,8 +58,8 @@ fn stored_models_can_be_resolved_using_the_engines_query() {
 #[test]
 fn an_imported_type_resolves_to_another_stored_source_file() {
     let mut engine = Models::new();
-    let use_source = Location::file("/src/p/Use.java");
-    let target_source = Location::file("/src/q/Target.java");
+    let use_source = Location::from_file_path("/src/p/Use.java");
+    let target_source = Location::from_file_path("/src/q/Target.java");
     engine.store(
         lower_into("package p; import q.Target; class Use { Target field; }"),
         use_source.clone(),

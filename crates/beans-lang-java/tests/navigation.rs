@@ -1,6 +1,6 @@
 use beans_core::{
-    features::navigation::{DefinitionProvider, DefinitionRequest},
-    location::{Location, LocationEntry},
+    features::{DefinitionProvider, DefinitionRequest, DefinitionTarget},
+    location::Location,
     ranges::ByteRange,
     source::SourceSpan,
 };
@@ -95,7 +95,10 @@ fn generic_components_and_their_arguments_navigate_independently() {
             )
             .unwrap()
             .unwrap();
-        assert_eq!(Some(definition.target), declaration(name));
+        assert_eq!(
+            Some(definition.target),
+            declaration(name).map(DefinitionTarget::Source)
+        );
         assert_eq!(
             &text[definition.origin_range.start()..definition.origin_range.end()],
             origin
@@ -232,7 +235,7 @@ fn an_unresolved_field_type_has_no_definition() {
 }
 
 fn source_id() -> Location {
-    Location::new(LocationEntry::Virtual("untitled:Example.java".into()))
+    Location::from_virtual_uri("untitled:Example.java")
 }
 
 fn definition_at(java: &Models, source: &Location, offset: usize) -> Option<SourceSpan> {
@@ -246,5 +249,8 @@ fn definition_at(java: &Models, source: &Location, offset: usize) -> Option<Sour
             &DefinitionRequest { source, offset },
         )
         .unwrap()
-        .map(|definition| definition.target)
+        .map(|definition| match definition.target {
+            DefinitionTarget::Source(span) => span,
+            DefinitionTarget::Rendered { .. } => panic!("expected a source target"),
+        })
 }

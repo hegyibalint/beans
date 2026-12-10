@@ -20,7 +20,7 @@ fn initialization_advertises_supported_capabilities_and_creates_the_cache() {
         "definitionProvider": true, "hoverProvider": true,
         "semanticTokensProvider": {"legend": {"tokenTypes": ["type"], "tokenModifiers": []}, "full": true},
         "textDocumentSync": {"openClose": true, "change": 1},
-        "workspace": {"textDocumentContent": {"schemes": ["beans+jvm"]}}
+        "workspace": {"textDocumentContent": {"schemes": ["beans"]}}
     });
     if cfg!(feature = "sidecar") {
         capabilities["executeCommandProvider"] = json!({"commands": ["beans.import.gradle"]});

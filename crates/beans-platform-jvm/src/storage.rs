@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use beans_core::location::{Location, LocationEntry};
+use beans_core::location::Location;
 use rusqlite::{Transaction, params};
 
 use crate::Class;
@@ -11,7 +11,7 @@ pub fn store(
     location: &Location,
     transaction: &Transaction<'_>,
 ) -> Result<i64, String> {
-    let location = serde_json::to_string(location).map_err(|error| error.to_string())?;
+    let location = location.to_json().map_err(|error| error.to_string())?;
     let model = serde_json::to_string(class).map_err(|error| error.to_string())?;
     transaction
         .execute(
@@ -22,14 +22,13 @@ pub fn store(
     Ok(transaction.last_insert_rowid())
 }
 
-/// Removes JVM models whose first location entry is the supplied physical resource.
+/// Removes JVM models rooted at the supplied filesystem path.
 pub fn remove(path: &Path, transaction: &Transaction<'_>) -> Result<bool, String> {
-    let root = serde_json::to_string(&LocationEntry::File(path.into()))
-        .map_err(|error| error.to_string())?;
+    let root = path.to_str().ok_or("expected a UTF-8 filesystem path")?;
     transaction
         .execute(
             "DELETE FROM models
-             WHERE kind = 0 AND json_extract(location, '$[0]') = ?1",
+             WHERE kind = 0 AND json_extract(location, '$.root') = ?1",
             [root],
         )
         .map(|count| count != 0)

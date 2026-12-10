@@ -117,7 +117,7 @@ impl Features {
             let Ok(document_uri) = uri.as_str().parse() else {
                 continue;
             };
-            self.engine.process(Location::file(path), &text)?;
+            self.engine.process(Location::from_file_path(path), &text)?;
             self.workspace_documents.insert(
                 uri.as_str().into(),
                 OpenDocument::new(document_uri, "java".into(), 0, text),

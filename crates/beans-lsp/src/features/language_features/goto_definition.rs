@@ -1,7 +1,11 @@
-use beans_core::features::{DefinitionProvider, DefinitionRequest};
-use lsp_types::{GotoDefinitionParams, GotoDefinitionResponse, LocationLink, Range};
+use beans_core::features::{DefinitionProvider, DefinitionRequest, DefinitionTarget};
+use lsp_types::{GotoDefinitionParams, GotoDefinitionResponse, LocationLink};
 
-use super::super::{Features, source_locations::resource_for_uri};
+use super::super::{
+    Features,
+    source_locations::{resource_for_uri, to_lsp_location},
+};
+use crate::coordinates::{to_byte_offset, to_lsp_range};
 
 impl DefinitionProvider<(), GotoDefinitionParams, GotoDefinitionResponse> for Features {
     fn goto_definition(
@@ -13,7 +17,7 @@ impl DefinitionProvider<(), GotoDefinitionParams, GotoDefinitionResponse> for Fe
         let Some(document) = self.open_documents.get(position.text_document.uri.as_str()) else {
             return Ok(None);
         };
-        let Some(offset) = document.byte_offset(position.position) else {
+        let Some(offset) = to_byte_offset(&document.text, position.position) else {
             return Ok(None);
         };
         let source = resource_for_uri(&document.uri);
@@ -24,8 +28,35 @@ impl DefinitionProvider<(), GotoDefinitionParams, GotoDefinitionResponse> for Fe
         else {
             return Ok(None);
         };
-        let Some(location) = self.location_for_span(definition.target) else {
-            return Ok(None);
+        // Use the source text or the rendered text that the target spans describe.
+        let (location, target_range) = match &definition.target {
+            DefinitionTarget::Source(span) => {
+                let Some((uri, text)) = self.source_document(&span.resource) else {
+                    return Ok(None);
+                };
+                let Some(location) = to_lsp_location(span, uri, &text) else {
+                    return Ok(None);
+                };
+                let range = location.range;
+                (location, range)
+            }
+            DefinitionTarget::Rendered {
+                selection,
+                declaration,
+                text,
+            } => {
+                let uri = selection.resource.to_uri()?;
+                let uri = uri
+                    .parse()
+                    .map_err(|error| format!("invalid target URI: {error}"))?;
+                let Some(location) = to_lsp_location(selection, uri, text) else {
+                    return Ok(None);
+                };
+                let Some(range) = to_lsp_range(text, *declaration) else {
+                    return Ok(None);
+                };
+                (location, range)
+            }
         };
         // LSP 3.17 #textDocument_definition: links require client support.
         let link_support = self
@@ -39,14 +70,11 @@ impl DefinitionProvider<(), GotoDefinitionParams, GotoDefinitionResponse> for Fe
             return Ok(Some(GotoDefinitionResponse::Scalar(location)));
         }
 
-        let origin_selection_range = document
-            .position(definition.origin_range.start())
-            .zip(document.position(definition.origin_range.end()))
-            .map(|(start, end)| Range::new(start, end));
+        let origin_selection_range = to_lsp_range(&document.text, definition.origin_range);
         Ok(Some(GotoDefinitionResponse::Link(vec![LocationLink {
             origin_selection_range,
             target_uri: location.uri,
-            target_range: location.range,
+            target_range,
             target_selection_range: location.range,
         }])))
     }

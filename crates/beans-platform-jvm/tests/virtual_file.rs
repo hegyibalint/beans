@@ -28,9 +28,7 @@ fn stored_declarations_render_after_the_original_artifact_disappears() {
     transaction.commit().unwrap();
     std::fs::remove_file(path).unwrap();
 
-    let file = query::unique_class_by_name(&original.name, &connection)
-        .unwrap()
-        .unwrap();
+    let file = query::class(location, &connection).unwrap().unwrap();
     assert_eq!(&file, original);
     assert_eq!(
         file.fingerprint,

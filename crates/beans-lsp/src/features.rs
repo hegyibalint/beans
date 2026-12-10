@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use beans_core::event::Notification;
+use beans_core::{event::Notification, location::Location};
 use beans_engine::Engine;
 use crossbeam_channel::Receiver;
 use lsp_types::ClientCapabilities;
@@ -30,8 +30,11 @@ pub(crate) struct Features {
 }
 
 impl Features {
-    pub(crate) fn preview_jvm_class(&self, name: &str) -> Result<String, String> {
-        self.engine.preview_jvm_class(name)
+    pub(crate) fn text_document_content(
+        &self,
+        location: &Location,
+    ) -> Result<Option<String>, String> {
+        self.engine.feature_text_document_content(location)
     }
 }
 
@@ -90,7 +93,7 @@ mod tests {
         assert_eq!(before.value, "Target");
 
         let engine = Arc::clone(&features.engine);
-        let source = Location::file(files.path("Target.java"));
+        let source = Location::from_file_path(files.path("Target.java"));
         assert!(
             thread::spawn(move || {
                 engine.process_document(source, "java", "package q; public class Target {}")

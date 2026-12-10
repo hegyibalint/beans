@@ -28,7 +28,7 @@ pub fn store(
             .map_err(|error| error.to_string())?;
         id
     } else {
-        let location = serde_json::to_string(location).map_err(|error| error.to_string())?;
+        let location = location.to_json().map_err(|error| error.to_string())?;
         transaction
             .execute(
                 "INSERT INTO models (location, kind, model, content) VALUES (?1, 1, ?2, ?3)",

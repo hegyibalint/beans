@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn a_non_named_reference_is_invalid() {
         let file = File::new();
-        let source = Location::file("/Test.java");
+        let source = Location::from_file_path("/Test.java");
         for reference in [TypeRef::Primitive(PrimitiveType::Int), TypeRef::Void] {
             let ctx = Context::new(&file, &source, File::ROOT_NODE_ID, &reference);
             assert_eq!(resolve(&ctx), Err(ResolutionFailure::InvalidTypeRef));
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn an_empty_named_reference_is_invalid() {
         let file = File::new();
-        let source = Location::file("/Test.java");
+        let source = Location::from_file_path("/Test.java");
         let reference = TypeRef::Named {
             segments: Vec::new(),
         };

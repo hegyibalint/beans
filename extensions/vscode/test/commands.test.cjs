@@ -9,13 +9,14 @@ const vm = require("node:vm");
 require("vscode-languageserver-protocol/node");
 
 // Exercise the installed client's registration features without a VS Code host.
-test("Gradle import and beans+jvm documents work through VS Code registration", async () => {
+test("Gradle import and beans documents work through VS Code registration", async () => {
   const registered = new Map();
   const providers = new Map();
   const requests = [];
-  const shown = [];
-  const stringUri = "beans+jvm:/java/lang/String.class";
-  const nestedUri = "beans+jvm:/java/util/Map%24Entry.class";
+  const stringPath = "/jdk/wow!!/lib/modules!//java.base/java/lang/String.class";
+  const nestedPath = "/jdk/lib/modules!//java.base/java/util/Map$Entry.class";
+  const stringUri = `beans:${stringPath}`;
+  const nestedUri = "beans:/jdk/lib/modules!//java.base/java/util/Map%24Entry.class";
   const listings = new Map([
     [stringUri, "package java.lang;\n\npublic class String {\n}\n"],
     [nestedUri, "package java.util;\n\npublic interface Map$Entry {\n}\n"],
@@ -55,9 +56,6 @@ test("Gradle import and beans+jvm documents work through VS Code registration", 
         return { uri, text };
       },
     },
-    window: {
-      async showTextDocument(document) { shown.push(document); },
-    },
   };
   const { ExecuteCommandFeature } = loadClientFeature("executeCommand", vscode);
   const { TextDocumentContentFeature } = loadClientFeature("textDocumentContent", vscode);
@@ -67,9 +65,7 @@ test("Gradle import and beans+jvm documents work through VS Code registration", 
   const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../package.json"), "utf8"));
   assert.equal(serverCommand, "beans.import.gradle");
   assert.equal(manifest.contributes.commands[0].command, serverCommand);
-  const previewCommand = "beans.preview.jvmString";
-  assert.ok(manifest.contributes.commands.some(({ command }) => command === previewCommand));
-  assert.ok(manifest.activationEvents.includes("onFileSystem:beans+jvm"));
+  assert.ok(manifest.activationEvents.includes("onFileSystem:beans"));
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, false);
   class LanguageClient {
     middleware = {};
@@ -79,7 +75,7 @@ test("Gradle import and beans+jvm documents work through VS Code registration", 
       await Promise.resolve();
       const capabilities = {
         executeCommandProvider: { commands: [serverCommand] },
-        workspace: { textDocumentContent: { schemes: ["beans+jvm"] } },
+        workspace: { textDocumentContent: { schemes: ["beans"] } },
       };
       for (const feature of this.features) feature.initialize(capabilities);
     }
@@ -116,27 +112,23 @@ test("Gradle import and beans+jvm documents work through VS Code registration", 
   });
   assert.equal(registered.size, 0);
   await starting;
-  assert.equal(registered.size, 2);
+  assert.equal(registered.size, 1);
   await registered.get(serverCommand)();
   assert.equal(requests[0].method, "workspace/executeCommand");
   assert.equal(requests[0].params.command, serverCommand);
 
-  await registered.get(previewCommand)();
-  assert.equal(requests.length, 2);
+  const beansUri = (path) => vscode.Uri.from({ scheme: "beans", path });
+  const string = await vscode.workspace.openTextDocument(beansUri(stringPath));
   assert.equal(requests[1].method, "workspace/textDocumentContent");
   assert.equal(requests[1].params.uri, stringUri);
-  assert.equal(shown.length, 1);
-  assert.equal(shown[0].uri.toString(), stringUri);
-  assert.equal(shown[0].text, listings.get(stringUri));
+  assert.equal(string.text, listings.get(stringUri));
 
-  // A caller can open a different class directly, with no palette command.
-  const jvmUri = (path) => vscode.Uri.from({ scheme: "beans+jvm", path });
-  const nested = await vscode.workspace.openTextDocument(jvmUri("/java/util/Map$Entry.class"));
+  const nested = await vscode.workspace.openTextDocument(beansUri(nestedPath));
   assert.equal(nested.text, listings.get(nestedUri));
   assert.equal(requests[2].method, "workspace/textDocumentContent");
   assert.equal(requests[2].params.uri, nestedUri);
   assert.equal(requests[2].token, cancellationToken);
-  await assert.rejects(vscode.workspace.openTextDocument(jvmUri("/Missing.class")), /not indexed/);
+  await assert.rejects(vscode.workspace.openTextDocument(beansUri("/Missing.class")), /not indexed/);
 
   await extension.exports.deactivate();
   subscriptions.forEach((subscription) => subscription.dispose());

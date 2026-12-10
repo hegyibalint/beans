@@ -15,6 +15,8 @@ dependencies = [
 name = "beans-core"
 version = "0.0.1"
 dependencies = [
+ "fluent-uri",
+ "percent-encoding",
  "serde",
  "serde_json",
 ]

@@ -1,8 +1,8 @@
 use beans_core::{
     artifact_sources::ArtifactSources,
     classpath::Classpath,
-    features::{DefinitionRequest, HoverRequest},
-    location::{Location, LocationEntry},
+    features::{DefinitionRequest, DefinitionTarget, HoverRequest},
+    location::Location,
     module::Module,
     ranges::ByteRange,
     resource_filter::ResourceFilter,
@@ -15,8 +15,8 @@ use beans_testing::TempDir;
 fn artifact_metadata_updates_navigation_hover_and_diagnostics_without_reparsing() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
-    let source = Location::file(files.path("app/Use.java"));
-    let target = Location::file(files.path("lib/Target.java"));
+    let source = Location::from_file_path(files.path("app/Use.java"));
+    let target = Location::from_file_path(files.path("lib/Target.java"));
     let jar = files.path("lib/build/api.jar");
     let use_text = "package p; import q.Target; class Use { Target field; }";
     let target_text = "package q; public class Target {}";
@@ -73,7 +73,7 @@ fn artifact_metadata_updates_navigation_hover_and_diagnostics_without_reparsing(
             vec![Module {
                 classpaths: vec![],
                 artifact_sources: vec![ArtifactSources {
-                    artifacts: vec![Location::file(&jar)],
+                    artifacts: vec![Location::from_file_path(&jar)],
                     sources: vec![ResourceFilter::file(files.path("lib/Target.java"))],
                 }],
             }],
@@ -87,10 +87,10 @@ fn artifact_metadata_updates_navigation_hover_and_diagnostics_without_reparsing(
             .feature_goto_definition(&definition)
             .unwrap()
             .map(|result| result.target),
-        Some(SourceSpan::new(
+        Some(DefinitionTarget::Source(SourceSpan::new(
             target,
             ByteRange::new(start, start + "Target".len())
-        ))
+        )))
     );
     let response = engine.feature_hover(&hover).unwrap().unwrap();
     assert_eq!(
@@ -130,14 +130,14 @@ fn artifact_metadata_updates_navigation_hover_and_diagnostics_without_reparsing(
 
 #[test]
 fn imported_type_navigation_is_unrestricted_for_file_and_virtual_documents() {
-    let target = Location::file("/other/q/Target.java");
+    let target = Location::from_file_path("/other/q/Target.java");
     let use_text = "package p; import q.Target; class Use { Target field; }";
     let target_text = "package q; public class Target {}";
     let name_start = target_text.find("Target").unwrap();
 
     for source in [
-        Location::file("/src/p/Use.java"),
-        Location::new(LocationEntry::Virtual("untitled:Use.java".into())),
+        Location::from_file_path("/src/p/Use.java"),
+        Location::from_virtual_uri("untitled:Use.java"),
     ] {
         let root = TempDir::new();
         let engine = Engine::new(root.root()).unwrap();
@@ -156,10 +156,10 @@ fn imported_type_navigation_is_unrestricted_for_file_and_virtual_documents() {
                 })
                 .unwrap()
                 .map(|definition| definition.target),
-            Some(SourceSpan::new(
+            Some(DefinitionTarget::Source(SourceSpan::new(
                 target.clone(),
                 ByteRange::new(name_start, name_start + "Target".len()),
-            ))
+            )))
         );
     }
 }

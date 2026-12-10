@@ -1,6 +1,7 @@
-use lsp_types::{Position, SemanticToken, SemanticTokens, SemanticTokensParams};
+use lsp_types::{Position, Range, SemanticToken, SemanticTokens, SemanticTokensParams};
 
 use super::{Features, source_locations::resource_for_uri};
+use crate::coordinates::to_lsp_range;
 
 impl Features {
     pub(crate) fn semantic_tokens(
@@ -16,10 +17,7 @@ impl Features {
         let mut data = Vec::new();
         let mut previous = Position::new(0, 0);
         for range in self.engine.type_tokens(&resource_for_uri(&document.uri))? {
-            let Some((start, end)) = document
-                .position(range.start())
-                .zip(document.position(range.end()))
-            else {
+            let Some(Range { start, end }) = to_lsp_range(&document.text, range) else {
                 return Ok(None);
             };
             // LSP 3.17 #textDocument_semanticTokens: positions are relative to the previous token.

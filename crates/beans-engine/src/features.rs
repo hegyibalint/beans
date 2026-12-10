@@ -1,4 +1,4 @@
 mod hover;
-mod jvm_preview;
 mod navigation;
 mod semantic_tokens;
+mod text_document_content;

@@ -13,7 +13,7 @@ fn native_java_addresses_are_wrapped_as_candidates() {
     let mut models = Models::new();
     models.store(
         models.process("package example; class Example {}"),
-        Location::file("/src/Example.java"),
+        Location::from_file_path("/src/Example.java"),
     );
     let address = java_query::find_type(&name, &models.connection)
         .unwrap()
@@ -21,7 +21,7 @@ fn native_java_addresses_are_wrapped_as_candidates() {
     assert_eq!(
         query::find_types(&name, &models.connection).unwrap(),
         [TypeCandidate::Declaration {
-            source: Location::file("/src/Example.java"),
+            source: Location::from_file_path("/src/Example.java"),
             node_index: address.node_index(),
             via: None,
         }]

@@ -1,10 +1,11 @@
 use beans_core::{
-    features::navigation::{DefinitionProvider, DefinitionRequest, NavigationResult},
+    features::{DefinitionProvider, DefinitionRequest, DefinitionTarget, NavigationResult},
     location::Location,
     location_match::LocationMatcher,
     ranges::ByteRange,
     source::SourceSpan,
 };
+use beans_platform_jvm::{query as jvm_query, virtual_file};
 use rusqlite::Connection;
 
 use crate::{
@@ -42,7 +43,7 @@ impl<'request>
         if let Some(range) = type_parameter_declaration_at(&file, offset) {
             return Ok(Some(NavigationResult {
                 origin_range: range,
-                target: SourceSpan::new(source.clone(), range),
+                target: DefinitionTarget::Source(SourceSpan::new(source.clone(), range)),
             }));
         }
         let Some((origin_range, candidate)) = resolve_field_type_at(
@@ -66,13 +67,22 @@ impl<'request>
                 let handle = DeclarationHandle::new(source.clone(), node_index);
                 query::declaration(&handle, context.connection)?
                     .and_then(|declaration| declaration.name)
-                    .map(|name| SourceSpan::new(source, name.range()))
+                    .map(|name| DefinitionTarget::Source(SourceSpan::new(source, name.range())))
             }
             TypeCandidate::TypeParameter { source, node_index } => {
                 type_parameter_name(&source, node_index, context.connection)?
-                    .map(|range| SourceSpan::new(source, range))
+                    .map(|range| DefinitionTarget::Source(SourceSpan::new(source, range)))
             }
-            TypeCandidate::Jvm { .. } => None,
+            TypeCandidate::Jvm { location } => {
+                let Some(class) = jvm_query::class(&location, context.connection)? else {
+                    return Ok(None);
+                };
+                virtual_file::generate(&class).map(|document| DefinitionTarget::Rendered {
+                    selection: SourceSpan::new(location, document.class.name),
+                    declaration: document.class.declaration,
+                    text: document.into_text(),
+                })
+            }
         };
         Ok(target.map(|target| NavigationResult {
             origin_range,

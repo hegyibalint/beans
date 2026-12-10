@@ -2,7 +2,7 @@ use std::{fs, path::Path};
 
 use beans_core::{
     event::Command,
-    location::{Location, LocationEntry},
+    location::{Location, ResourcePath},
 };
 use beans_engine::{Engine, storage};
 use beans_platform_jvm::{query, storage as jvm_storage};
@@ -19,14 +19,14 @@ fn a_resource_event_publishes_replacement_classes_before_drop_returns() {
     let engine = Engine::start(files.root()).unwrap();
     let mut cache = storage::open(&files.path(".beans/models")).unwrap();
     seed("p/Old", &path, &mut cache);
-    assert_eq!(classes("p/Old", &cache), [Location::file(&path)]);
+    assert_eq!(classes("p/Old", &cache), [Location::from_file_path(&path)]);
     assert!(classes("p/New", &cache).is_empty());
 
     enqueue(&engine, &path);
     drop(engine);
 
     assert!(classes("p/Old", &cache).is_empty());
-    assert_eq!(classes("p/New", &cache), [Location::file(&path)]);
+    assert_eq!(classes("p/New", &cache), [Location::from_file_path(&path)]);
 }
 
 #[test]
@@ -57,9 +57,9 @@ fn unsupported_resources_and_failures_preserve_old_classes_and_do_not_stop_later
 
         drop(engine);
 
-        assert_eq!(classes("p/Old", &cache), [Location::file(&path)]);
+        assert_eq!(classes("p/Old", &cache), [Location::from_file_path(&path)]);
         assert!(classes("p/Rejected", &cache).is_empty());
-        assert_eq!(classes("p/Good", &cache), [Location::file(&good)]);
+        assert_eq!(classes("p/Good", &cache), [Location::from_file_path(&good)]);
     }
 }
 
@@ -99,11 +99,15 @@ fn a_java_home_event_publishes_runtime_and_tools_together() {
     let cache = storage::open(&files.path(".beans/models")).unwrap();
     assert_eq!(
         classes("p/Runtime", &cache),
-        [Location::file(&runtime).entry(LocationEntry::Container("p/Runtime.class".into()))]
+        [Location::Filesystem(
+            ResourcePath::new(&runtime).member("p/Runtime.class")
+        )]
     );
     assert_eq!(
         classes("p/Tool", &cache),
-        [Location::file(&tools).entry(LocationEntry::Container("p/Tool.class".into()))]
+        [Location::Filesystem(
+            ResourcePath::new(&tools).member("p/Tool.class")
+        )]
     );
 }
 
@@ -128,10 +132,16 @@ fn a_java_home_failure_preserves_all_artifacts_and_processing_continues() {
 
     drop(engine);
 
-    assert_eq!(classes("p/OldRuntime", &cache), [Location::file(&runtime)]);
-    assert_eq!(classes("p/OldTool", &cache), [Location::file(&tools)]);
+    assert_eq!(
+        classes("p/OldRuntime", &cache),
+        [Location::from_file_path(&runtime)]
+    );
+    assert_eq!(
+        classes("p/OldTool", &cache),
+        [Location::from_file_path(&tools)]
+    );
     assert!(classes("p/New", &cache).is_empty());
-    assert_eq!(classes("p/Good", &cache), [Location::file(&good)]);
+    assert_eq!(classes("p/Good", &cache), [Location::from_file_path(&good)]);
 }
 
 #[test]
@@ -151,7 +161,12 @@ fn enqueue(engine: &Engine, path: &Path) {
 
 fn seed(name: &str, path: &Path, cache: &mut Connection) {
     let transaction = cache.transaction().unwrap();
-    jvm_storage::store(&class_model(name), &Location::file(path), &transaction).unwrap();
+    jvm_storage::store(
+        &class_model(name),
+        &Location::from_file_path(path),
+        &transaction,
+    )
+    .unwrap();
     transaction.commit().unwrap();
 }
 

@@ -4,7 +4,7 @@ pub mod hover;
 pub mod navigation;
 
 pub use hover::{HoverProvider, HoverRequest, HoverResponse};
-pub use navigation::{DefinitionProvider, DefinitionRequest, NavigationResult};
+pub use navigation::{DefinitionProvider, DefinitionRequest, DefinitionTarget, NavigationResult};
 
 /// Every integrated vertical implements all feature contracts for its own context,
 /// including features that currently return no answer. Semantic integration fixes

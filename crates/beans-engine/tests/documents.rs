@@ -2,7 +2,7 @@ use std::path::Path;
 
 use beans_core::{
     features::HoverRequest,
-    location::{Location, LocationEntry},
+    location::{Location, ResourcePath},
     ranges::ByteRange,
 };
 use beans_engine::{Engine, storage};
@@ -23,7 +23,7 @@ fn accepts_only_supported_source_files() {
 fn processing_java_source_commits_its_model() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
-    let source = Location::file("/src/example/Example.java");
+    let source = Location::from_file_path("/src/example/Example.java");
     assert!(
         engine
             .process(source.clone(), "package example; public class Example {}")
@@ -41,7 +41,7 @@ fn virtual_documents_keep_their_identity_through_replacement_and_removal() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
     let cache = storage::open(&files.path(".beans/models")).unwrap();
-    let source = Location::new(LocationEntry::Virtual("untitled:Example.java".into()));
+    let source = Location::from_virtual_uri("untitled:Example.java");
     for (contents, end) in [
         ("class C extends First {}", 21),
         ("class C extends Second {}", 22),
@@ -60,7 +60,7 @@ fn virtual_documents_keep_their_identity_through_replacement_and_removal() {
             .unwrap()
             .unwrap();
         assert_eq!(response.range(), ByteRange::new(16, end));
-        assert!(file(&Location::file("/Example.java"), &cache).is_none());
+        assert!(file(&Location::from_file_path("/Example.java"), &cache).is_none());
         assert_eq!(count("models", &cache), 1);
     }
     assert!(engine.close_document(source.clone()).unwrap());
@@ -75,10 +75,10 @@ fn virtual_documents_keep_their_identity_through_replacement_and_removal() {
 fn unsupported_inputs_report_no_change_and_write_nothing() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
-    let virtual_source = Location::new(LocationEntry::Virtual("untitled:Example.java".into()));
+    let virtual_source = Location::from_virtual_uri("untitled:Example.java");
     assert!(
         !engine
-            .process(Location::file("/README.md"), "not Java")
+            .process(Location::from_file_path("/README.md"), "not Java")
             .unwrap()
     );
     assert!(
@@ -89,8 +89,7 @@ fn unsupported_inputs_report_no_change_and_write_nothing() {
     assert!(
         !engine
             .process(
-                Location::file("/sources.jar")
-                    .entry(LocationEntry::Container("Example.java".into())),
+                Location::Filesystem(ResourcePath::new("/sources.jar").member("Example.java")),
                 "class C extends T {}"
             )
             .unwrap()
@@ -108,7 +107,7 @@ fn unsupported_inputs_report_no_change_and_write_nothing() {
 fn failed_publication_restores_the_previous_model_and_indexes() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
-    let source = Location::file("/Example.java");
+    let source = Location::from_file_path("/Example.java");
     engine.process(source.clone(), "class Original {}").unwrap();
     let cache = storage::open(&files.path(".beans/models")).unwrap();
     let original = serde_json::to_value(file(&source, &cache).unwrap()).unwrap();
@@ -143,7 +142,7 @@ fn failed_publication_restores_the_previous_model_and_indexes() {
 fn failed_deletion_preserves_the_model_and_its_dependents() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
-    let source = Location::file("/Example.java");
+    let source = Location::from_file_path("/Example.java");
     engine.process(source.clone(), "class Example {}").unwrap();
     let cache = storage::open(&files.path(".beans/models")).unwrap();
     cache.execute_batch("CREATE TRIGGER reject_type_deletion BEFORE DELETE ON java_types BEGIN SELECT RAISE(ABORT, 'deletion rejected'); END;").unwrap();
@@ -162,7 +161,7 @@ fn failed_deletion_preserves_the_model_and_its_dependents() {
 #[test]
 fn reopening_reads_and_replaces_the_persisted_model() {
     let files = TempDir::new();
-    let source = Location::file("/Example.java");
+    let source = Location::from_file_path("/Example.java");
     {
         let engine = Engine::new(files.root()).unwrap();
         engine.process(source.clone(), "class Original {}").unwrap();

@@ -49,8 +49,8 @@ class ModuleTest {
                     }],
                     "artifact_sources":[{
                         "artifacts":[
-                            [{"File":"/project/lib/classes"}],
-                            [{"File":"/project/lib/lib.jar"}]
+                            {"type":"filesystem","root":"/project/lib/classes","members":[]},
+                            {"type":"filesystem","root":"/project/lib/lib.jar","members":[]}
                         ],
                         "sources":[{"File":{"root":"/project/lib/Lib.java"}}]
                     }]
@@ -63,17 +63,16 @@ class ModuleTest {
     @Test
     void locations_preserve_nested_and_virtual_entries() throws Exception {
         var locations = List.of(
-                new Location(List.of(new Location.Entry.File("/project/app.zip"),
-                        new Location.Entry.Container("lib/a.jar"),
-                        new Location.Entry.Container("p/C.class"))),
-                new Location(List.of(new Location.Entry.Virtual("UNTITLED:My%20Type.java"))));
+                new Location.Filesystem("/project/app.zip", List.of("lib/a.jar", "p/C.class")),
+                new Location.Virtual("UNTITLED:My%20Type.java"));
         var expected = mapper.readTree("""
                 [
-                    [{"File":"/project/app.zip"},{"Container":"lib/a.jar"},{"Container":"p/C.class"}],
-                    [{"Virtual":"UNTITLED:My%20Type.java"}]
+                    {"type":"filesystem","root":"/project/app.zip","members":["lib/a.jar","p/C.class"]},
+                    {"type":"virtual","uri":"UNTITLED:My%20Type.java"}
                 ]
                 """);
-        assertEquals(expected, mapper.valueToTree(locations));
-        assertEquals(locations, mapper.readValue(expected.toString(), new TypeReference<List<Location>>() {}));
+        var type = new TypeReference<List<Location>>() {};
+        assertEquals(expected, mapper.readTree(mapper.writerFor(type).writeValueAsString(locations)));
+        assertEquals(locations, mapper.readValue(expected.toString(), type));
     }
 }

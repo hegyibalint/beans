@@ -98,7 +98,7 @@ fn gradle_import_registers_modules_and_preserves_them_on_failure() {
         .join()
         .unwrap()
         .unwrap();
-    let source = Location::file(project.join("src/main/java/Use.java"));
+    let source = Location::from_file_path(project.join("src/main/java/Use.java"));
     let modules = engine.modules().unwrap();
     assert_eq!(modules.len(), 1);
     assert_eq!(modules[0].classpaths.len(), 2);
@@ -108,11 +108,9 @@ fn gradle_import_registers_modules_and_preserves_them_on_failure() {
         .iter()
         .find(|association| association.sources.contains(&java))
         .unwrap();
-    assert!(
-        association
-            .artifacts
-            .contains(&Location::file(project.join("build/libs/import-test.jar")))
-    );
+    assert!(association.artifacts.contains(&Location::from_file_path(
+        project.join("build/libs/import-test.jar")
+    )));
     assert!(association.sources.contains(&ResourceFilter::file(
         project.join("src/main/groovy/GroovyUse.groovy")
     )));

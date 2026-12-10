@@ -9,11 +9,11 @@ pub struct Input<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::location::LocationEntry;
+    use crate::location::ResourcePath;
 
     #[test]
     fn different_contents_can_belong_to_the_same_resource() {
-        let resource = Location::new(LocationEntry::File("/src/Example.java".into()));
+        let resource = Location::from_file_path("/src/Example.java");
         let before = Input {
             resource: resource.clone(),
             contents: b"class Example {}",
@@ -30,8 +30,9 @@ mod tests {
     fn nested_resources_can_carry_binary_contents() {
         let contents = [0xca, 0xfe, 0xba, 0xbe];
         let input = Input {
-            resource: Location::new(LocationEntry::File("/library.jar".into()))
-                .entry(LocationEntry::Container("Example.class".into())),
+            resource: Location::Filesystem(
+                ResourcePath::new("/library.jar").member("Example.class"),
+            ),
             contents: &contents,
         };
         assert_eq!(input.contents.as_ptr(), contents.as_ptr());

@@ -3,7 +3,7 @@ use std::path::Path;
 use beans_core::{
     artifact_sources::ArtifactSources,
     classpath::Classpath,
-    location::{Location, LocationEntry},
+    location::{Location, ResourcePath},
     location_match::LocationMatcher,
     module::Module,
     resource_filter::ResourceFilter,
@@ -40,7 +40,7 @@ impl Fixture {
         for (name, text) in other_files {
             fixture.java.store(
                 fixture.java.process(text),
-                Location::file(format!("/src/{name}.java")),
+                Location::from_file_path(format!("/src/{name}.java")),
             );
         }
         fixture
@@ -49,13 +49,13 @@ impl Fixture {
     fn from_sources(source: &str, sources: &[(&str, &str)]) -> Self {
         let mut java = Models::new();
         for (path, contents) in sources {
-            java.store(java.process(contents), Location::file(*path));
+            java.store(java.process(contents), Location::from_file_path(*path));
         }
         let files = TempDir::new();
         let engine = Engine::new(files.root()).unwrap();
         Self {
             java,
-            source: Location::file(source),
+            source: Location::from_file_path(source),
             engine,
             files,
         }
@@ -78,8 +78,8 @@ impl Fixture {
         assert_eq!(
             locations,
             [
-                Location::file("/sourceset-a/Target.java"),
-                Location::file("/sourceset-b/Target.java"),
+                Location::from_file_path("/sourceset-a/Target.java"),
+                Location::from_file_path("/sourceset-b/Target.java"),
             ]
         );
         fixture
@@ -193,7 +193,7 @@ fn dependency_on_sourceset_a_resolves_its_target() {
 
     assert_eq!(
         fixture.resolve().unwrap().location(),
-        &Location::file("/sourceset-a/Target.java")
+        &Location::from_file_path("/sourceset-a/Target.java")
     );
 }
 
@@ -204,7 +204,7 @@ fn dependency_on_sourceset_b_resolves_its_target() {
 
     assert_eq!(
         fixture.resolve().unwrap().location(),
-        &Location::file("/sourceset-b/Target.java")
+        &Location::from_file_path("/sourceset-b/Target.java")
     );
 }
 
@@ -238,7 +238,7 @@ fn empty_entries_still_admit_other_files_in_the_owning_inputs() {
 
     assert_eq!(
         fixture.resolve().unwrap().location(),
-        &Location::file("/consumer/Target.java")
+        &Location::from_file_path("/consumer/Target.java")
     );
 }
 
@@ -309,7 +309,7 @@ fn missing_artifacts_connect_to_selected_sources_independently_of_module_order()
         let mut fixture = Fixture::competing_targets();
         fixture.java.store(
             fixture.java.process("class Target {}"),
-            Location::file("/sourceset-a/Excluded.java"),
+            Location::from_file_path("/sourceset-a/Excluded.java"),
         );
         fixture.set_modules(vec![
             module(&["/consumer"], Some(&[artifact])),
@@ -326,7 +326,7 @@ fn missing_artifacts_connect_to_selected_sources_independently_of_module_order()
         for _ in 0..2 {
             assert_eq!(
                 fixture.resolve().unwrap().location(),
-                &Location::file("/sourceset-a/Target.java")
+                &Location::from_file_path("/sourceset-a/Target.java")
             );
             let mut modules = fixture.engine.modules().unwrap();
             modules.reverse();
@@ -347,7 +347,7 @@ fn producing_sources_do_not_export_their_own_compilation_dependencies() {
 
     assert_eq!(
         fixture.resolve().unwrap().location(),
-        &Location::file("/sourceset-a/Target.java")
+        &Location::from_file_path("/sourceset-a/Target.java")
     );
 }
 
@@ -377,12 +377,11 @@ fn consuming_two_artifacts_preserves_genuine_ambiguity() {
 #[test]
 fn source_archive_associations_preserve_the_outer_archive_identity() {
     let mut fixture = Fixture::new("class Use { Target field; }", &[]);
-    let target =
-        Location::file("/api-sources.jar").entry(LocationEntry::Container("Target.java".into()));
+    let target = Location::Filesystem(ResourcePath::new("/api-sources.jar").member("Target.java"));
     for archive in ["/api-sources.jar", "/other-sources.jar"] {
         fixture.java.store(
             fixture.java.process("class Target {}"),
-            Location::file(archive).entry(LocationEntry::Container("Target.java".into())),
+            Location::Filesystem(ResourcePath::new(archive).member("Target.java")),
         );
     }
     let mut module = module(&["/src/Use.java"], Some(&["/api.jar"]));
@@ -581,7 +580,7 @@ fn imported_superclass_uses_the_same_external_query() {
 
 #[test]
 fn stored_jvm_classes_are_resolved() {
-    let location = Location::file("/Foo.class");
+    let location = Location::from_file_path("/Foo.class");
     let mut fixture = Fixture::new("package p; import q.Foo; class Use { Foo field; }", &[]);
     fixture.java.store_jvm(&class_model("q/Foo"), &location);
     assert_eq!(fixture.resolve(), Ok(jvm_candidate(location)));
@@ -590,7 +589,7 @@ fn stored_jvm_classes_are_resolved() {
 #[test]
 fn binary_classpath_entries_still_admit_jar_contents_without_source_associations() {
     let jar = "/api.jar";
-    let location = Location::file(jar).entry(LocationEntry::Container("q/Foo.class".into()));
+    let location = Location::Filesystem(ResourcePath::new(jar).member("q/Foo.class"));
     let mut fixture = Fixture::new("package p; import q.Foo; class Use { Foo field; }", &[]);
     fixture.java.store_jvm(&class_model("q/Foo"), &location);
     fixture.set_modules(vec![module(&["/src/Use.java"], Some(&[]))]);
@@ -602,7 +601,7 @@ fn binary_classpath_entries_still_admit_jar_contents_without_source_associations
 
 #[test]
 fn a_jvm_single_import_shadows_a_java_type_in_the_current_package() {
-    let location = Location::file("/Foo.class");
+    let location = Location::from_file_path("/Foo.class");
     let mut fixture = Fixture::new(
         "package p; import q.Foo; class Use { Foo field; }",
         &[("Foo", "package p; class Foo {}")],
@@ -613,7 +612,7 @@ fn a_jvm_single_import_shadows_a_java_type_in_the_current_package() {
 
 #[test]
 fn java_and_jvm_candidates_with_the_same_name_are_ambiguous() {
-    let location = Location::file("/Foo.class");
+    let location = Location::from_file_path("/Foo.class");
     let mut fixture = Fixture::new(
         "package p; import q.Foo; class Use { Foo field; }",
         &[("Foo", "package q; public class Foo {}")],
@@ -695,7 +694,7 @@ fn with_via(candidate: &mut TypeCandidate, artifact: &str) {
     let TypeCandidate::Declaration { via, .. } = candidate else {
         panic!("expected a declaration candidate");
     };
-    *via = Some(Location::file(artifact));
+    *via = Some(Location::from_file_path(artifact));
 }
 
 fn module(inputs: &[&str], entries: Option<&[&str]>) -> Module {
@@ -710,7 +709,10 @@ fn module(inputs: &[&str], entries: Option<&[&str]>) -> Module {
 
 fn artifact_sources(artifacts: &[&str], sources: &[&str]) -> ArtifactSources {
     ArtifactSources {
-        artifacts: artifacts.iter().map(|path| Location::file(*path)).collect(),
+        artifacts: artifacts
+            .iter()
+            .map(|path| Location::from_file_path(*path))
+            .collect(),
         sources: filters(sources),
     }
 }

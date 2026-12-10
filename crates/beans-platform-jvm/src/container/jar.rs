@@ -1,6 +1,6 @@
 use std::io::{Read, Seek};
 
-use beans_core::location::{Location, LocationEntry};
+use beans_core::location::ResourcePath;
 use zip::ZipArchive;
 
 use crate::ProcessedResource;
@@ -8,7 +8,7 @@ use crate::ProcessedResource;
 use super::Entry;
 
 pub fn process(
-    id: &Location,
+    id: &ResourcePath,
     mut reader: impl Read + Seek,
 ) -> Result<Option<ProcessedResource>, String> {
     // Local file header, empty archive, or ZIP64 end record.
@@ -22,14 +22,17 @@ pub fn process(
     Ok(Some(super::collect(id, entries(id, reader))))
 }
 
-fn entries(id: &Location, reader: impl Read + Seek) -> Result<impl Iterator<Item = Entry>, String> {
+fn entries(
+    id: &ResourcePath,
+    reader: impl Read + Seek,
+) -> Result<impl Iterator<Item = Entry>, String> {
     let mut archive = ZipArchive::new(reader).map_err(|error| error.to_string())?;
 
     Ok((0..archive.len()).filter_map(move |index| {
         let entry = match archive.by_index(index) {
             Ok(entry) => entry,
             Err(error) => {
-                return Some(Err((id.clone(), format!("entry {index}: {error}"))));
+                return Some(Err((id.clone().into(), format!("entry {index}: {error}"))));
             }
         };
 
@@ -37,7 +40,7 @@ fn entries(id: &Location, reader: impl Read + Seek) -> Result<impl Iterator<Item
             return None;
         }
 
-        let entry_id = id.entry(LocationEntry::Container(entry.name().to_owned()));
+        let entry_id = id.clone().member(entry.name()).into();
         let is_class = entry.name().ends_with(".class");
         match crate::parser::parse(entry) {
             Ok(Some(class)) => Some(Ok((entry_id, class))),

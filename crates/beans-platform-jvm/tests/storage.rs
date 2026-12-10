@@ -1,4 +1,4 @@
-use beans_core::location::{Location, LocationEntry};
+use beans_core::location::{Location, ResourcePath};
 use beans_testing::{database, support::class_model as class};
 use rusqlite::Connection;
 
@@ -12,7 +12,7 @@ fn stores_borrowed_classes_and_locations_as_json() {
     let mut connection = database();
     let class = class("example/Foo");
     let location =
-        Location::file("/library.jar").entry(LocationEntry::Container("example/Foo.class".into()));
+        Location::Filesystem(ResourcePath::new("/library.jar").member("example/Foo.class"));
     let transaction = connection.transaction().unwrap();
     let id = store(&class, &location, &transaction).unwrap();
     transaction.commit().unwrap();
@@ -36,7 +36,7 @@ fn stores_borrowed_classes_and_locations_as_json() {
 #[test]
 fn storage_only_inserts_and_leaves_replacement_to_the_caller() {
     let mut connection = database();
-    let location = Location::file("/Foo.class");
+    let location = Location::from_file_path("/Foo.class");
     let transaction = connection.transaction().unwrap();
     store(&class("example/Old"), &location, &transaction).unwrap();
     store(&class("example/New"), &location, &transaction).unwrap();
@@ -51,20 +51,20 @@ fn removal_is_scoped_to_the_physical_resource_and_jvm_models() {
     let root = "/library.jar";
     let transaction = connection.transaction().unwrap();
     for location in [
-        Location::file(root),
-        Location::file(root).entry(LocationEntry::Container("A.class".into())),
-        Location::file(root)
-            .entry(LocationEntry::Container("nested.jar".into()))
-            .entry(LocationEntry::Container("B.class".into())),
+        Location::from_file_path(root),
+        Location::Filesystem(ResourcePath::new(root).member("A.class")),
+        Location::Filesystem(
+            ResourcePath::new(root)
+                .member("nested.jar")
+                .member("B.class"),
+        ),
     ] {
         store(&class("Removed"), &location, &transaction).unwrap();
     }
     let survivors = [
-        Location::file("/library.jar-other"),
-        Location::new(LocationEntry::Virtual(root.into())),
-        Location::new(LocationEntry::Container(root.into())),
-        Location::file("/outer.jar").entry(LocationEntry::Container("library.jar".into())),
-        Location { entries: vec![] },
+        Location::from_file_path("/library.jar-other"),
+        Location::from_virtual_uri(root),
+        Location::Filesystem(ResourcePath::new("/outer.jar").member("library.jar")),
     ];
     for (index, location) in survivors.iter().enumerate() {
         store(&class(&format!("Kept{index}")), location, &transaction).unwrap();
@@ -72,7 +72,7 @@ fn removal_is_scoped_to_the_physical_resource_and_jvm_models() {
     transaction
         .execute(
             "INSERT INTO models (location, kind, model, content) VALUES (?1, 1, '{}', X'')",
-            [serde_json::to_string(&Location::file(root)).unwrap()],
+            [serde_json::to_string(&Location::from_file_path(root)).unwrap()],
         )
         .unwrap();
 
@@ -80,10 +80,7 @@ fn removal_is_scoped_to_the_physical_resource_and_jvm_models() {
     assert!(!remove(root.as_ref(), &transaction).unwrap());
     transaction.commit().unwrap();
 
-    assert_eq!(
-        names(&connection),
-        ["Kept0", "Kept1", "Kept2", "Kept3", "Kept4"]
-    );
+    assert_eq!(names(&connection), ["Kept0", "Kept1", "Kept2"]);
     let java_models: i64 = connection
         .query_row("SELECT COUNT(*) FROM models WHERE kind = 1", [], |row| {
             row.get(0)
@@ -95,7 +92,7 @@ fn removal_is_scoped_to_the_physical_resource_and_jvm_models() {
 #[test]
 fn deletion_can_be_committed_without_reinserting_classes() {
     let mut connection = database();
-    let source = Location::file("/library.jar").entry(LocationEntry::Container("A.class".into()));
+    let source = Location::Filesystem(ResourcePath::new("/library.jar").member("A.class"));
     let transaction = connection.transaction().unwrap();
     store(&class("Old"), &source, &transaction).unwrap();
     transaction.commit().unwrap();
@@ -110,7 +107,7 @@ fn deletion_can_be_committed_without_reinserting_classes() {
 #[test]
 fn dropping_a_replacement_restores_deleted_models() {
     let mut connection = database();
-    let source = Location::file("/library.jar").entry(LocationEntry::Container("A.class".into()));
+    let source = Location::Filesystem(ResourcePath::new("/library.jar").member("A.class"));
     let transaction = connection.transaction().unwrap();
     store(&class("Old"), &source, &transaction).unwrap();
     transaction.commit().unwrap();
@@ -128,7 +125,7 @@ fn dropping_a_replacement_restores_deleted_models() {
 #[test]
 fn a_storage_failure_allows_rolling_back_the_whole_replacement() {
     let mut connection = database();
-    let source = Location::file("/library.jar").entry(LocationEntry::Container("A.class".into()));
+    let source = Location::Filesystem(ResourcePath::new("/library.jar").member("A.class"));
     let transaction = connection.transaction().unwrap();
     store(&class("Old"), &source, &transaction).unwrap();
     transaction.commit().unwrap();
@@ -144,8 +141,7 @@ fn a_storage_failure_allows_rolling_back_the_whole_replacement() {
         let transaction = connection.transaction().unwrap();
         remove("/library.jar".as_ref(), &transaction).unwrap();
         store(&class("New"), &source, &transaction).unwrap();
-        let other =
-            Location::file("/library.jar").entry(LocationEntry::Container("B.class".into()));
+        let other = Location::Filesystem(ResourcePath::new("/library.jar").member("B.class"));
         let error = store(&class("Rejected"), &other, &transaction).unwrap_err();
         assert!(error.contains("rejected class"));
     }

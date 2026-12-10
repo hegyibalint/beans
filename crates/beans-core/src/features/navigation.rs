@@ -16,5 +16,16 @@ pub struct DefinitionRequest<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NavigationResult {
     pub origin_range: ByteRange,
-    pub target: SourceSpan,
+    pub target: DefinitionTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DefinitionTarget {
+    Source(SourceSpan),
+    /// Both ranges index this rendered text, not the underlying artifact.
+    Rendered {
+        selection: SourceSpan,
+        declaration: ByteRange,
+        text: String,
+    },
 }

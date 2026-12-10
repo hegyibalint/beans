@@ -2,7 +2,7 @@ use beans_core::{
     artifact_sources::ArtifactSources,
     classpath::Classpath,
     features::hover::{HoverProvider, HoverRequest, HoverResponse},
-    location::{Location, LocationEntry},
+    location::{Location, ResourcePath},
     location_match::LocationMatcher,
     module::Module,
     resource_filter::ResourceFilter,
@@ -19,8 +19,9 @@ fn jvm_type_hover_shows_its_name_and_container_location() {
     let source = source_id();
     let mut models = Models::new();
     models.store(lower_into(contents), source.clone());
-    let location = Location::file("/jdk/lib/modules")
-        .entry(LocationEntry::Container("java/lang/String.class".into()));
+    let location = Location::Filesystem(
+        ResourcePath::new("/jdk/lib/modules").member("java/lang/String.class"),
+    );
     models.store_jvm(&class_model("java/lang/String"), &location);
 
     let response = hover(&models, &source, contents, contents.find("String").unwrap()).unwrap();
@@ -39,7 +40,7 @@ fn jvm_type_hover_shows_its_name_and_container_location() {
 fn java_type_hover_shows_its_qualified_name_and_source() {
     let contents =
         "package demo; class Box<T> { class Slot {} } class C { Box<String>.Slot value; }";
-    let source = Location::file("/src/demo/C.java");
+    let source = Location::from_file_path("/src/demo/C.java");
     let mut models = Models::new();
     models.store(lower_into(contents), source.clone());
 
@@ -61,8 +62,8 @@ fn java_type_hover_shows_its_qualified_name_and_source() {
 #[test]
 fn hover_displays_the_source_and_admitting_artifact() {
     let contents = "import q.Target; class C { Target value; }";
-    let source = Location::file("/workspace/C.java");
-    let indexed = Location::file("/workspace/src/q/Target.java");
+    let source = Location::from_file_path("/workspace/C.java");
+    let indexed = Location::from_file_path("/workspace/src/q/Target.java");
     let mut models = Models::new();
     models.store(lower_into(contents), source.clone());
     models.store(
@@ -75,7 +76,7 @@ fn hover_displays_the_source_and_admitting_artifact() {
             entries: Some(vec![ResourceFilter::file("/workspace/lib/api.jar")]),
         }],
         artifact_sources: vec![ArtifactSources {
-            artifacts: vec![Location::file("/workspace/lib/api.jar")],
+            artifacts: vec![Location::from_file_path("/workspace/lib/api.jar")],
             sources: vec![ResourceFilter::file("/workspace/src")],
         }],
     }];
@@ -134,7 +135,15 @@ fn nested_type_argument_has_its_own_hover() {
         &contents[response.range().start()..response.range().end()],
         "String"
     );
-    assert!(hover(&models, &Location::file("C.class"), contents, offset).is_none());
+    assert!(
+        hover(
+            &models,
+            &Location::from_file_path("C.class"),
+            contents,
+            offset
+        )
+        .is_none()
+    );
 }
 
 #[test]
@@ -194,7 +203,7 @@ fn array_type_hover_includes_its_dimensions() {
 }
 
 fn source_id() -> Location {
-    Location::new(LocationEntry::Virtual("untitled:Example.java".into()))
+    Location::from_virtual_uri("untitled:Example.java")
 }
 
 fn hover(

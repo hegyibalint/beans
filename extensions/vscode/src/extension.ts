@@ -1,13 +1,11 @@
 import * as path from "path";
-import { commands, ExtensionContext, Uri, window, workspace } from "vscode";
+import { ExtensionContext, workspace } from "vscode";
 import {
   LanguageClient,
   LanguageClientOptions,
   ServerOptions,
   TransportKind,
 } from "vscode-languageclient/node";
-
-const JVM_SCHEME = "beans+jvm";
 
 let client: LanguageClient;
 
@@ -42,14 +40,6 @@ export async function activate(context: ExtensionContext): Promise<void> {
   );
 
   await client.start();
-
-  context.subscriptions.push(
-    commands.registerCommand("beans.preview.jvmString", async () => {
-      const uri = Uri.from({ scheme: JVM_SCHEME, path: "/java/lang/String.class" });
-      const document = await workspace.openTextDocument(uri);
-      await window.showTextDocument(document);
-    }),
-  );
 }
 
 export function deactivate(): Thenable<void> | undefined {

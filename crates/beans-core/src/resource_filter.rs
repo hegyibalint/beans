@@ -30,7 +30,7 @@ impl ResourceFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::location::LocationEntry;
+    use crate::location::ResourcePath;
 
     #[test]
     fn unrestricted_is_not_a_filter_entry() {
@@ -42,10 +42,10 @@ mod tests {
     #[test]
     fn file_variants_delegate_membership() {
         let filter = ResourceFilter::file("/library.jar");
-        let class = Location::file("/library.jar")
-            .entry(LocationEntry::Container("p/Example.class".into()));
+        let class =
+            Location::Filesystem(ResourcePath::new("/library.jar").member("p/Example.class"));
         assert!(filter.contains(&class));
-        assert!(!filter.contains(&Location::file("/other/Example.class")));
+        assert!(!filter.contains(&Location::from_file_path("/other/Example.class")));
     }
 
     #[test]

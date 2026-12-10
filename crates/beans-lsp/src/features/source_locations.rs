@@ -1,43 +1,40 @@
 use std::{borrow::Cow, fs};
 
-use beans_core::{
-    location::{Location, LocationEntry},
-    source::SourceSpan,
-};
-use lsp_types::{Location as LspSourceSpan, Range, Uri};
+use beans_core::{location::Location, source::SourceSpan};
+use lsp_types::{Location as LspLocation, Uri};
 use url::Url;
 
 use super::Features;
-use crate::model::open_document::OpenDocument;
+use crate::coordinates::to_lsp_range;
 
 impl Features {
-    pub(crate) fn location_for_span(&self, span: SourceSpan) -> Option<LspSourceSpan> {
-        if span.resource.entries.len() != 1 {
-            return None;
-        }
+    /// Finds the URI and text for a source location, preferring the open buffer
+    /// over the workspace snapshot. Only standalone files can fall back to disk.
+    pub(super) fn source_document(&self, resource: &Location) -> Option<(Uri, Cow<'_, str>)> {
+        let standalone_path = match resource {
+            Location::Filesystem(path) if path.members().is_empty() => Some(path.root()),
+            Location::Filesystem(_) => return None,
+            Location::Virtual(_) => None,
+        };
         let document = self
             .open_documents
             .values()
             .chain(self.workspace_documents.values())
-            .find(|document| resource_for_uri(&document.uri) == span.resource);
-        let (uri, text) = if let Some(document) = document {
-            (document.uri.clone(), Cow::Borrowed(document.text.as_str()))
-        } else {
-            let Some(LocationEntry::File(path)) = span.resource.entries.first() else {
-                return None;
-            };
-            let uri = Url::from_file_path(path).ok()?.as_str().parse().ok()?;
-            (uri, Cow::Owned(fs::read_to_string(path).ok()?))
-        };
+            .find(|document| resource_for_uri(&document.uri) == *resource);
+        if let Some(document) = document {
+            return Some((document.uri.clone(), Cow::Borrowed(&document.text)));
+        }
 
-        Some(LspSourceSpan::new(
-            uri,
-            Range::new(
-                OpenDocument::position_in(&text, span.range.start())?,
-                OpenDocument::position_in(&text, span.range.end())?,
-            ),
-        ))
+        let path = standalone_path?;
+        let uri = Url::from_file_path(path).ok()?.as_str().parse().ok()?;
+        Some((uri, Cow::Owned(fs::read_to_string(path).ok()?)))
     }
+}
+
+/// Builds an LSP location from an already chosen URI and a Beans source span.
+/// The supplied text must be the same text the span's byte range was measured against.
+pub(super) fn to_lsp_location(span: &SourceSpan, uri: Uri, text: &str) -> Option<LspLocation> {
+    Some(LspLocation::new(uri, to_lsp_range(text, span.range)?))
 }
 
 pub(super) fn resource_for_uri(uri: &Uri) -> Location {
@@ -46,9 +43,9 @@ pub(super) fn resource_for_uri(uri: &Uri) -> Location {
         .filter(|uri| uri.scheme() == "file")
         .and_then(|uri| uri.to_file_path().ok())
     {
-        return Location::file(path);
+        return Location::from_file_path(path);
     }
-    Location::new(LocationEntry::Virtual(uri.as_str().into()))
+    Location::from_virtual_uri(uri.as_str())
 }
 
 #[cfg(test)]
@@ -58,7 +55,10 @@ mod tests {
     #[test]
     fn file_uris_become_file_resources() {
         let uri = "file:///src/My%20Type.java".parse().unwrap();
-        assert_eq!(resource_for_uri(&uri), Location::file("/src/My Type.java"));
+        assert_eq!(
+            resource_for_uri(&uri),
+            Location::from_file_path("/src/My Type.java")
+        );
     }
 
     #[test]
@@ -66,7 +66,7 @@ mod tests {
         let uri: Uri = "BEANS-jvm:///library/Use.class".parse().unwrap();
         assert_eq!(
             resource_for_uri(&uri),
-            Location::new(LocationEntry::Virtual(uri.as_str().into()))
+            Location::from_virtual_uri(uri.as_str())
         );
     }
 }

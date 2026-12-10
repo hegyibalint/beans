@@ -1,6 +1,6 @@
 use beans_core::{
     features::hover::{HoverProvider, HoverRequest, HoverResponse},
-    location::{Location, LocationEntry},
+    location::Location,
     presentation::RichText,
 };
 use beans_platform_jvm::query as jvm_query;
@@ -115,17 +115,17 @@ fn markdown_code(text: &str) -> String {
 }
 
 fn display_location(location: &Location, workspace_root: Option<&std::path::Path>) -> String {
-    location
-        .entries
-        .iter()
-        .map(|entry| match entry {
-            LocationEntry::File(path) => workspace_root
-                .and_then(|root| path.strip_prefix(root).ok())
-                .unwrap_or(path)
-                .display()
-                .to_string(),
-            LocationEntry::Virtual(uri) | LocationEntry::Container(uri) => uri.clone(),
-        })
+    let path = match location {
+        Location::Filesystem(path) => path,
+        Location::Virtual(uri) => return uri.as_str().to_owned(),
+    };
+    let root = workspace_root
+        .and_then(|root| path.root().strip_prefix(root).ok())
+        .unwrap_or(path.root())
+        .display()
+        .to_string();
+    std::iter::once(root.as_str())
+        .chain(path.members().iter().map(String::as_str))
         .collect::<Vec<_>>()
         .join(" → ")
 }
@@ -133,6 +133,7 @@ fn display_location(location: &Location, workspace_root: Option<&std::path::Path
 #[cfg(test)]
 mod tests {
     use super::*;
+    use beans_core::location::ResourcePath;
 
     #[test]
     fn locations_are_relative_only_inside_the_workspace() {
@@ -143,12 +144,12 @@ mod tests {
             ("/project-other/C.java", "/project-other/C.java"),
         ] {
             assert_eq!(
-                display_location(&Location::file(path), Some(root)),
+                display_location(&Location::from_file_path(path), Some(root)),
                 expected
             );
         }
-        let jar = Location::file("/project/lib/example.jar")
-            .entry(LocationEntry::Container("p/C.class".into()));
+        let jar =
+            Location::Filesystem(ResourcePath::new("/project/lib/example.jar").member("p/C.class"));
         assert_eq!(
             display_location(&jar, Some(root)),
             "lib/example.jar → p/C.class"

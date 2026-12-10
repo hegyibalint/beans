@@ -1,4 +1,4 @@
-use beans_core::location::{Location, LocationEntry};
+use beans_core::location::{Location, ResourcePath};
 use beans_engine::storage::{initialize, open, open_or_create};
 use beans_testing::{TempDir, database};
 use rusqlite::{Connection, TransactionBehavior};
@@ -160,13 +160,12 @@ fn jvm_class_lookup_uses_the_name_index() {
 fn jvm_resource_removal_uses_the_root_index() {
     let files = TempDir::new();
     let connection = open_or_create(&files.path("models.sqlite")).unwrap();
-    let location = serde_json::to_string(&LocationEntry::File("/library.jar".into())).unwrap();
     let plan: String = connection
         .query_row(
             "EXPLAIN QUERY PLAN
              DELETE FROM models
-             WHERE kind = 0 AND json_extract(location, '$[0]') = ?1",
-            [location],
+             WHERE kind = 0 AND json_extract(location, '$.root') = ?1",
+            ["/library.jar"],
             |row| row.get(3),
         )
         .unwrap();
@@ -330,8 +329,8 @@ fn locations_preserve_order_kinds_and_values_after_reopening() {
     {
         let connection = open_or_create(&path).unwrap();
         connection.execute_batch(
-            r#"INSERT INTO models VALUES (1, '[{"File":"/project/app.zip"},{"Container":"lib/a.jar"},{"Container":"p/C.class"}]', 0, '{}', NULL);
-               INSERT INTO models VALUES (2, '[{"Virtual":"UNTITLED:My%20Type.java"}]', 1, '{}', X'03');"#,
+            r#"INSERT INTO models VALUES (1, '{"type":"filesystem","root":"/project/app.zip","members":["lib/a.jar","p/C.class"]}', 0, '{}', NULL);
+               INSERT INTO models VALUES (2, '{"type":"virtual","uri":"UNTITLED:My%20Type.java"}', 1, '{}', X'03');"#,
         ).unwrap();
     }
     let connection = open(&path).unwrap();
@@ -340,16 +339,18 @@ fn locations_preserve_order_kinds_and_values_after_reopening() {
             row.get(0)
         })
         .unwrap();
-    let location: Location = serde_json::from_str(&location).unwrap();
+    let location = Location::from_json(&location).unwrap();
     assert_eq!(
         location,
-        Location::file("/project/app.zip")
-            .entry(LocationEntry::Container("lib/a.jar".into()))
-            .entry(LocationEntry::Container("p/C.class".into()))
+        Location::Filesystem(
+            ResourcePath::new("/project/app.zip")
+                .member("lib/a.jar")
+                .member("p/C.class")
+        )
     );
     let uri: String = connection
         .query_row(
-            "SELECT json_extract(location, '$[0].Virtual') FROM models WHERE id = 2",
+            "SELECT json_extract(location, '$.uri') FROM models WHERE id = 2",
             [],
             |row| row.get(0),
         )

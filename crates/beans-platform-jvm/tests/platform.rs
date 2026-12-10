@@ -1,6 +1,6 @@
 use std::{fs, path::Path};
 
-use beans_core::location::{Location, LocationEntry};
+use beans_core::location::{Location, ResourcePath};
 use beans_testing::{
     TempDir, database,
     support::{class_bytes, class_model, jar_bytes},
@@ -38,11 +38,14 @@ fn stores_each_container_format_in_the_supplied_transaction() {
         let source: String = connection
             .query_row("SELECT location FROM models", [], |row| row.get(0))
             .unwrap();
-        let mut expected = Location::file(&path);
+        let mut expected = ResourcePath::new(&path);
         if let Some(entry) = entry {
-            expected = expected.entry(LocationEntry::Container(entry.into()));
+            expected = expected.member(entry);
         }
-        assert_eq!(serde_json::from_str::<Location>(&source).unwrap(), expected);
+        assert_eq!(
+            serde_json::from_str::<Location>(&source).unwrap(),
+            Location::Filesystem(expected)
+        );
     }
 }
 
@@ -84,7 +87,7 @@ fn replacement_skips_malformed_classes_and_removes_previous_models() {
     assert_eq!(processed.failures.len(), 1);
     assert_eq!(
         processed.failures[0].0,
-        Location::file(&path).entry(LocationEntry::Container("Broken.class".into()))
+        Location::Filesystem(ResourcePath::new(&path).member("Broken.class"))
     );
     assert!(!processed.failures[0].1.is_empty());
     let transaction = connection.transaction().unwrap();
@@ -139,14 +142,14 @@ fn invalid_classes_report_their_locations_even_when_none_succeed() {
         let files = TempDir::new();
         let path = files.write("resource", bytes);
         let processed = JvmPlatform::new().process(&path).unwrap();
-        let mut expected = Location::file(&path);
+        let mut expected = ResourcePath::new(&path);
         if let Some(entry) = entry {
-            expected = expected.entry(LocationEntry::Container(entry.into()));
+            expected = expected.member(entry);
         }
 
         assert!(processed.classes.is_empty());
         assert_eq!(processed.failures.len(), 1);
-        assert_eq!(processed.failures[0].0, expected);
+        assert_eq!(processed.failures[0].0, Location::Filesystem(expected));
         assert!(!processed.failures[0].1.is_empty());
     }
 }
@@ -181,7 +184,7 @@ fn invalid_containers_report_resource_failures_without_changing_stored_models() 
         let processed = JvmPlatform::new().process(&path).unwrap();
         assert!(processed.classes.is_empty());
         assert_eq!(processed.failures.len(), 1);
-        assert_eq!(processed.failures[0].0, Location::file(&path));
+        assert_eq!(processed.failures[0].0, Location::from_file_path(&path));
         assert!(!processed.failures[0].1.is_empty());
 
         assert_eq!(names(&connection), ["Old"]);
@@ -219,7 +222,7 @@ fn entry_read_errors_do_not_discard_classes_or_prevent_reading_later_entries() {
     assert_eq!(processed.failures.len(), 1);
     assert_eq!(
         processed.failures[0].0,
-        Location::file(&path).entry(LocationEntry::Container("Broken.class".into()))
+        Location::Filesystem(ResourcePath::new(&path).member("Broken.class"))
     );
     assert!(!processed.failures[0].1.is_empty());
     assert_eq!(names(&connection), ["Old"]);
@@ -317,7 +320,10 @@ fn invalid_existing_runtime_does_not_fall_back() {
     let processed = JvmPlatform::new().process(&artifacts[0]).unwrap();
     assert!(processed.classes.is_empty());
     assert_eq!(processed.failures.len(), 1);
-    assert_eq!(processed.failures[0].0, Location::file(&artifacts[0]));
+    assert_eq!(
+        processed.failures[0].0,
+        Location::from_file_path(&artifacts[0])
+    );
     assert!(!processed.failures[0].1.is_empty());
 }
 
@@ -436,7 +442,7 @@ fn reported_artifact_failures_allow_the_caller_to_roll_back_publication() {
     let invalid = platform.process(&tools).unwrap();
     assert!(invalid.classes.is_empty());
     assert_eq!(invalid.failures.len(), 1);
-    assert_eq!(invalid.failures[0].0, Location::file(&tools));
+    assert_eq!(invalid.failures[0].0, Location::from_file_path(&tools));
     assert!(!invalid.failures[0].1.is_empty());
     assert_eq!(names(&transaction), ["Runtime"]);
     transaction.rollback().unwrap();
@@ -446,7 +452,12 @@ fn reported_artifact_failures_allow_the_caller_to_roll_back_publication() {
 
 fn seed(path: &Path, connection: &mut Connection) {
     let transaction = connection.transaction().unwrap();
-    storage::store(&class_model("Old"), &Location::file(path), &transaction).unwrap();
+    storage::store(
+        &class_model("Old"),
+        &Location::from_file_path(path),
+        &transaction,
+    )
+    .unwrap();
     transaction.commit().unwrap();
 }
 

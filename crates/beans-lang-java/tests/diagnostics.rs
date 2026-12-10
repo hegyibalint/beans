@@ -11,7 +11,7 @@ use support::Models;
 
 fn diagnostics(text: &str) -> Vec<Diagnostic> {
     let mut java = Models::new();
-    let source = Location::file("/Example.java");
+    let source = Location::from_file_path("/Example.java");
     java.store(lower_into(text), source.clone());
     JavaLanguage::new()
         .diagnostics(&source, None, &java.connection)
@@ -75,8 +75,8 @@ fn partial_ambiguous_and_unmodeled_positions_are_silent() {
 #[test]
 fn diagnostics_follow_cross_file_replacement_and_deletion() {
     let mut java = Models::new();
-    let source = Location::file("/Example.java");
-    let other = Location::file("/Missing.java");
+    let source = Location::from_file_path("/Example.java");
+    let other = Location::from_file_path("/Missing.java");
     java.store(
         lower_into("class Example { Missing value; }"),
         source.clone(),

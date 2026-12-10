@@ -23,8 +23,8 @@ mod tests {
             }],
             "artifact_sources": [{
                 "artifacts": [
-                    [{"File": "/project/api/classes"}],
-                    [{"File": "/project/api/api.jar"}],
+                    {"type": "filesystem", "root": "/project/api/classes", "members": []},
+                    {"type": "filesystem", "root": "/project/api/api.jar", "members": []},
                 ],
                 "sources": [
                     {"File": {"root": "/project/api/src/Target.java"}},

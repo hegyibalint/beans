@@ -2,7 +2,7 @@ use beans_lang_java::{lower_into, query};
 
 use super::support::Models;
 use beans_core::{
-    location::{Location, LocationEntry},
+    location::{Location, ResourcePath},
     names::Name,
 };
 
@@ -13,7 +13,7 @@ fn name(text: &str) -> Name {
 #[test]
 fn decoded_models_preserve_the_lowered_tree_and_ranges() {
     let mut models = Models::new();
-    let source = Location::file("/Example.java");
+    let source = Location::from_file_path("/Example.java");
     let file = lower_into(
         "package p; import java.util.List; class Café<T> { List<? extends T[]> value; class Nested {} }",
     );
@@ -29,7 +29,7 @@ fn indexed_lookup_returns_handles_for_nested_and_duplicate_declarations() {
     for source in ["/one.java", "/two.java"] {
         models.store(
             lower_into("package p.q; class Outer { class Member {} class Member {} }"),
-            Location::file(source),
+            Location::from_file_path(source),
         );
     }
     let handles = query::find_type(&name("p.q.Outer.Member"), &models.connection).unwrap();
@@ -56,7 +56,7 @@ fn indexed_lookup_returns_handles_for_nested_and_duplicate_declarations() {
 #[test]
 fn replacements_and_deletions_remove_old_models_and_names() {
     let mut models = Models::new();
-    let source = Location::file("/Example.java");
+    let source = Location::from_file_path("/Example.java");
     models.store(lower_into("class First {}"), source.clone());
     assert_eq!(
         query::find_type(&name("First"), &models.connection)
@@ -120,16 +120,15 @@ fn replacements_and_deletions_remove_old_models_and_names() {
 fn locations_keep_component_kinds_boundaries_and_verbatim_values() {
     let mut models = Models::new();
     let sources = [
-        Location::file("UNTITLED:My%20Type.java"),
-        Location::new(LocationEntry::Virtual("UNTITLED:My%20Type.java".into())),
-        Location::file("/sources.zip").entry(LocationEntry::Container("a/b.java".into())),
-        Location::file("/sources.zip")
-            .entry(LocationEntry::Container("a".into()))
-            .entry(LocationEntry::Container("b.java".into())),
-        Location { entries: vec![] },
-        Location::new(LocationEntry::Virtual("untitled:😀\"\\\n.java".into())),
-        Location::new(LocationEntry::Container("root".into()))
-            .entry(LocationEntry::File("/Example.java".into())),
+        Location::from_file_path("UNTITLED:My%20Type.java"),
+        Location::from_virtual_uri("UNTITLED:My%20Type.java"),
+        Location::Filesystem(ResourcePath::new("/sources.zip").member("a/b.java")),
+        Location::Filesystem(
+            ResourcePath::new("/sources.zip")
+                .member("a")
+                .member("b.java"),
+        ),
+        Location::from_virtual_uri("untitled:😀\"\\\n.java"),
     ];
     for (index, source) in sources.iter().enumerate() {
         models.store(
@@ -151,7 +150,7 @@ fn invalid_locations_return_errors_during_discovery() {
     let mut models = Models::new();
     models.store(
         lower_into("class Example {}"),
-        Location::file("/Example.java"),
+        Location::from_file_path("/Example.java"),
     );
     for payload in [
         "{}",
@@ -174,7 +173,7 @@ fn source_discovery_returns_all_matching_locations() {
     for root in ["/one", "/two", "/hidden"] {
         models.store(
             lower_into("class Example {}"),
-            Location::file(format!("{root}/Example.java")),
+            Location::from_file_path(format!("{root}/Example.java")),
         );
     }
     let locations: Vec<_> = query::find_type(&name("Example"), &models.connection)
@@ -185,9 +184,9 @@ fn source_discovery_returns_all_matching_locations() {
     assert_eq!(
         locations,
         [
-            Location::file("/one/Example.java"),
-            Location::file("/two/Example.java"),
-            Location::file("/hidden/Example.java"),
+            Location::from_file_path("/one/Example.java"),
+            Location::from_file_path("/two/Example.java"),
+            Location::from_file_path("/hidden/Example.java"),
         ]
     );
 }
@@ -197,11 +196,11 @@ fn indexed_lookup_does_not_decode_unrelated_models() {
     let mut models = Models::new();
     models.store(
         lower_into("class Healthy {}"),
-        Location::file("/Healthy.java"),
+        Location::from_file_path("/Healthy.java"),
     );
     models.store(
         lower_into("class Broken {}"),
-        Location::file("/Broken.java"),
+        Location::from_file_path("/Broken.java"),
     );
     models
         .connection
@@ -225,7 +224,7 @@ fn indexed_lookup_does_not_decode_unrelated_models() {
 #[test]
 fn invalid_models_return_errors_instead_of_panicking_during_traversal() {
     let mut models = Models::new();
-    let source = Location::file("/Example.java");
+    let source = Location::from_file_path("/Example.java");
     models.store(lower_into("class Example {}"), source.clone());
     for payload in [
         "{}",

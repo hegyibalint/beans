@@ -9,7 +9,7 @@ use super::{declared_by, type_index};
 
 fn resolve_declared_superclass(file: &File, owner: NodeIndex) -> TypeCandidate {
     let declaration = file.node(owner).unwrap().kind().as_type().unwrap();
-    let source = Location::file("/Test.java");
+    let source = Location::from_file_path("/Test.java");
     let ctx = Context::new(
         file,
         &source,

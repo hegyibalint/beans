@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use beans_core::location::{Location, LocationEntry};
+use beans_core::location::Location;
 use beans_lang_java::storage;
 use rusqlite::TransactionBehavior;
 
@@ -12,10 +12,10 @@ impl Engine {
     }
 
     pub fn process(&self, source: Location, contents: &str) -> Result<bool, String> {
-        let [LocationEntry::File(path)] = source.entries.as_slice() else {
+        let Location::Filesystem(path) = &source else {
             return Ok(false);
         };
-        if !self.accept(path) {
+        if !path.members().is_empty() || !self.accept(path.root()) {
             return Ok(false);
         }
         self.process_document(source, "java", contents)

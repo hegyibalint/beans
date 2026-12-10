@@ -12,7 +12,7 @@ use beans_testing::TempDir;
 fn callers_share_one_engine_for_publication_and_queries() {
     let files = TempDir::new();
     let engine = Arc::new(Engine::new(files.root()).unwrap());
-    let source = Location::file(files.path("Worker.java"));
+    let source = Location::from_file_path(files.path("Worker.java"));
     let contents = "class Worker extends Target {}";
     let barrier = Arc::new(Barrier::new(2));
     let writer = {
@@ -28,7 +28,10 @@ fn callers_share_one_engine_for_publication_and_queries() {
     barrier.wait();
     assert!(
         engine
-            .process(Location::file(files.path("Main.java")), "class Main {}")
+            .process(
+                Location::from_file_path(files.path("Main.java")),
+                "class Main {}"
+            )
             .unwrap()
     );
     assert!(writer.join().unwrap().unwrap());
@@ -49,7 +52,7 @@ fn runtime_operations_do_not_recreate_a_missing_database() {
     let engine = Engine::new(files.root()).unwrap();
     let path = files.path(".beans/models");
     fs::remove_file(&path).unwrap();
-    let source = Location::file(files.path("Example.java"));
+    let source = Location::from_file_path(files.path("Example.java"));
 
     assert!(engine.diagnostics(&source).is_err());
     assert!(engine.process(source, "class Example {}").is_err());

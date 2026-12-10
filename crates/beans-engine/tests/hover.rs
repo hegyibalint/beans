@@ -1,10 +1,6 @@
 use beans_core::{
-    artifact_sources::ArtifactSources,
-    classpath::Classpath,
-    features::HoverRequest,
-    location::{Location, LocationEntry},
-    module::Module,
-    resource_filter::ResourceFilter,
+    artifact_sources::ArtifactSources, classpath::Classpath, features::HoverRequest,
+    location::Location, module::Module, resource_filter::ResourceFilter,
 };
 use beans_engine::{Engine, ImportKind};
 use beans_testing::TempDir;
@@ -13,7 +9,7 @@ use beans_testing::TempDir;
 fn java_hover_reaches_the_shared_feature_contract() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
-    let source = Location::new(LocationEntry::Virtual("untitled:Example.java".into()));
+    let source = Location::from_virtual_uri("untitled:Example.java");
     let contents = "class C extends Target {}";
     engine
         .process_document(source.clone(), "java", contents)
@@ -34,7 +30,7 @@ fn java_hover_reaches_the_shared_feature_contract() {
     assert!(
         engine
             .feature_hover(&HoverRequest {
-                source: &Location::file("/README.md"),
+                source: &Location::from_file_path("/README.md"),
                 contents,
                 offset: 16,
             })
@@ -47,7 +43,7 @@ fn java_hover_reaches_the_shared_feature_contract() {
 fn hover_only_requires_a_request() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
-    let source = Location::file("/src/Example.java");
+    let source = Location::from_file_path("/src/Example.java");
     let contents = "class C extends Target {}";
     engine.process(source.clone(), contents).unwrap();
 
@@ -70,7 +66,7 @@ fn resolved_hover_relativizes_workspace_sources() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
     let contents = "package demo; class C { C value; }";
-    let source = Location::file(files.path("src/demo/C.java"));
+    let source = Location::from_file_path(files.path("src/demo/C.java"));
     engine.process(source.clone(), contents).unwrap();
 
     let response = engine
@@ -99,7 +95,10 @@ fn hover_shows_the_artifact_admitted_by_the_requesters_classpath() {
     let contents = "import q.Target; class Use { Target field; }";
     let target = files.path("lib/Target.java");
     engine
-        .process(Location::file(&target), "package q; public class Target {}")
+        .process(
+            Location::from_file_path(&target),
+            "package q; public class Target {}",
+        )
         .unwrap();
 
     // Reach the same declaration through a different artifact for each requester.
@@ -108,12 +107,14 @@ fn hover_shows_the_artifact_admitted_by_the_requesters_classpath() {
     for name in ["first", "second"] {
         let source = files.path(format!("{name}/Use.java"));
         let artifact = files.path(format!("lib/{name}.jar"));
-        engine.process(Location::file(&source), contents).unwrap();
+        engine
+            .process(Location::from_file_path(&source), contents)
+            .unwrap();
         classpaths.push(Classpath {
             inputs: vec![ResourceFilter::file(source)],
             entries: Some(vec![ResourceFilter::file(&artifact)]),
         });
-        artifacts.push(Location::file(artifact));
+        artifacts.push(Location::from_file_path(artifact));
     }
     engine
         .register_modules(
@@ -131,7 +132,7 @@ fn hover_shows_the_artifact_admitted_by_the_requesters_classpath() {
 
     // Provenance belongs to the request, not the indexed declaration.
     for name in ["first", "second"] {
-        let source = Location::file(files.path(format!("{name}/Use.java")));
+        let source = Location::from_file_path(files.path(format!("{name}/Use.java")));
         let response = engine
             .feature_hover(&HoverRequest {
                 source: &source,
@@ -161,7 +162,7 @@ fn hover_shows_the_artifact_admitted_by_the_requesters_classpath() {
 fn hover_uses_the_current_model() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
-    let source = Location::file("/src/Example.java");
+    let source = Location::from_file_path("/src/Example.java");
     for (contents, expected) in [
         ("class C extends Former {}", "Former"),
         ("class C extends Latest {}", "Latest"),
@@ -183,7 +184,7 @@ fn hover_uses_the_current_model() {
 fn hover_of_an_unknown_resource_returns_none() {
     let files = TempDir::new();
     let engine = Engine::new(files.root()).unwrap();
-    let source = Location::file("/src/Missing.java");
+    let source = Location::from_file_path("/src/Missing.java");
 
     assert!(
         engine

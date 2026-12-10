@@ -85,7 +85,7 @@ mod tests {
                 entries: Some(vec![]),
             }],
             artifact_sources: vec![ArtifactSources {
-                artifacts: vec![Location::file(files.path("missing.jar"))],
+                artifacts: vec![Location::from_file_path(files.path("missing.jar"))],
                 sources: vec![ResourceFilter::file(files.path("missing-sources/Use.java"))],
             }],
         }];

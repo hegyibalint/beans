@@ -4,7 +4,7 @@ VSCode client for the Beans LSP — an experimental, fast-booting language serve
 for JVM languages.
 
 The extension activates when the workspace contains a `.java` file or
-`beans.toml`, when a Java or `beans+jvm:` document is opened, or when a Beans
+`beans.toml`, when a Java or `beans:` document is opened, or when a Beans
 command is invoked. It launches the `beans-lsp` binary (`target/debug/beans-lsp`)
 over stdio.
 Activation starts Beans; Gradle import remains an explicit command.
@@ -41,16 +41,13 @@ scripts/dev-vscode.sh /path/to/project
 
 ### JVM class preview
 
-Run **Beans: Preview java.lang.String** in the Command Palette to open
-`beans+jvm:/java/lang/String.class` as a read-only listing. The extension can
-also open `beans+jvm:/<internal-name>.class` directly through VS Code's
-`workspace.openTextDocument` API. These are editor URIs, not browser links.
+Use **Go to Definition** on a resolved JVM type to open its read-only class
+listing. Try `String` in the playground after JDK indexing finishes.
 
-The language client registers the scheme advertised by Beans and fetches the
-listing with LSP 3.18's `workspace/textDocumentContent`. The server looks up the
-internal name in the index. It won't pick between multiple copies, and open
-listings don't refresh during reindexing. If `String` isn't indexed yet, retry
-after JDK indexing finishes. Go-to-definition doesn't emit these URIs yet.
+The definition link carries a `beans:` URI for the exact indexed artifact and
+member. The language client sends that URI back with LSP 3.18's
+`workspace/textDocumentContent`; Beans renders the stored class without reading
+the artifact again. Open listings don't refresh during reindexing.
 
 Run `npm --prefix extensions/vscode test` from the repository root for client
 command and virtual document regression checks.

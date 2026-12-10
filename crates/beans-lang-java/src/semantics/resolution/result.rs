@@ -94,11 +94,11 @@ pub(crate) fn push_unique_candidate(candidates: &mut Vec<TypeCandidate>, candida
 #[cfg(test)]
 mod tests {
     use super::*;
-    use beans_core::location::LocationEntry;
+    use beans_core::location::ResourcePath;
 
     #[test]
     fn candidates_expose_the_location_of_their_declaration_or_class() {
-        let source = Location::file("/source");
+        let source = Location::from_file_path("/source");
         let node_index = NodeIndex::new(1);
         let declaration = TypeCandidate::Declaration {
             source: source.clone(),
@@ -109,8 +109,7 @@ mod tests {
             source: source.clone(),
             node_index,
         };
-        let binary =
-            Location::file("/artifact").entry(LocationEntry::Container("p/Example.class".into()));
+        let binary = Location::Filesystem(ResourcePath::new("/artifact").member("p/Example.class"));
         let class = TypeCandidate::Jvm {
             location: binary.clone(),
         };
@@ -126,17 +125,17 @@ mod tests {
 
     #[test]
     fn only_declarations_carry_an_admission_route() {
-        let source = Location::file("/source");
+        let source = Location::from_file_path("/source");
         let node_index = NodeIndex::new(1);
 
         assert_eq!(
             TypeCandidate::Declaration {
                 source: source.clone(),
                 node_index,
-                via: Some(Location::file("/artifact")),
+                via: Some(Location::from_file_path("/artifact")),
             }
             .via(),
-            Some(&Location::file("/artifact"))
+            Some(&Location::from_file_path("/artifact"))
         );
         assert_eq!(
             TypeCandidate::TypeParameter {
@@ -152,7 +151,7 @@ mod tests {
     #[test]
     fn identical_candidates_do_not_manufacture_ambiguity() {
         let candidate = TypeCandidate::Jvm {
-            location: Location::file("/artifact"),
+            location: Location::from_file_path("/artifact"),
         };
         assert_eq!(
             classify_candidates([candidate.clone(), candidate.clone()].into_iter()),
@@ -162,7 +161,7 @@ mod tests {
 
     #[test]
     fn routes_to_one_declaration_remain_distinct_candidates() {
-        let source = Location::file("/source");
+        let source = Location::from_file_path("/source");
         let node_index = NodeIndex::new(1);
         let direct = TypeCandidate::Declaration {
             source: source.clone(),
@@ -172,7 +171,7 @@ mod tests {
         let through_artifact = TypeCandidate::Declaration {
             source,
             node_index,
-            via: Some(Location::file("/artifact")),
+            via: Some(Location::from_file_path("/artifact")),
         };
 
         assert_eq!(

@@ -7,21 +7,21 @@ pub mod jimage;
 
 use std::io::{self, Read, Seek, SeekFrom};
 
-use beans_core::location::Location;
+use beans_core::location::{Location, ResourcePath};
 
 use crate::{Class, ProcessedResource};
 
 type Entry = Result<(Location, Class), (Location, String)>;
 
 fn collect(
-    id: &Location,
+    id: &ResourcePath,
     entries: Result<impl Iterator<Item = Entry>, String>,
 ) -> ProcessedResource {
     let mut processed = ProcessedResource::default();
     let entries = match entries {
         Ok(entries) => entries,
         Err(error) => {
-            processed.failures.push((id.clone(), error));
+            processed.failures.push((id.clone().into(), error));
             return processed;
         }
     };
@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn readers_decline_unknown_inputs_without_advancing_the_reader() {
-        let id = Location::file("input");
+        let id = ResourcePath::new("input");
         for bytes in [
             b"".as_slice(),
             b"x",
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn readers_decline_other_container_formats() {
-        let id = Location::file("input");
+        let id = ResourcePath::new("input");
         let class_magic = [0xCA, 0xFE, 0xBA, 0xBE];
         let jar_magic = *b"PK\x03\x04";
         let image_magic = [0xDA, 0xDA, 0xFE, 0xCA];
@@ -143,7 +143,7 @@ mod tests {
         let mut reader = BrokenReader(Cursor::new(vec![0; 8]));
         reader.0.set_position(7);
 
-        let id = Location::file("input");
+        let id = ResourcePath::new("input");
         for error in [
             class::process(&id, &mut reader).unwrap_err(),
             jar::process(&id, &mut reader).unwrap_err(),

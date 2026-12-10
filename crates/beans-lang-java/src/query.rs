@@ -63,7 +63,7 @@ pub(crate) fn model_id(
     connection
         .query_row(
             "SELECT id FROM models WHERE kind = 1 AND location = ?1",
-            [serde_json::to_string(location).map_err(|error| error.to_string())?],
+            [location.to_json().map_err(|error| error.to_string())?],
             |row| row.get(0),
         )
         .optional()
@@ -76,5 +76,5 @@ fn location(id: i64, connection: &Connection) -> Result<Location, String> {
             row.get(0)
         })
         .map_err(|error| error.to_string())?;
-    serde_json::from_str(&location).map_err(|error| error.to_string())
+    Location::from_json(&location).map_err(|error| error.to_string())
 }

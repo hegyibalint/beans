@@ -9,11 +9,12 @@ fn matches_sources_through_classpath_artifacts() {
         &["/producer/artifact"],
         &[("/producer/artifact", "/producer/source")],
     );
-    let candidate = Location::file("/producer/source");
+    let candidate = Location::from_file_path("/producer/source");
 
     assert_eq!(
-        LocationMatcher::new(&modules).routes(&Location::file("/consumer/input"), &candidate),
-        vec![Some(Location::file("/producer/artifact"))]
+        LocationMatcher::new(&modules)
+            .routes(&Location::from_file_path("/consumer/input"), &candidate),
+        vec![Some(Location::from_file_path("/producer/artifact"))]
     );
 }
 
@@ -26,13 +27,14 @@ fn preserves_multiple_paths_to_the_same_source() {
             ("/producer/artifact-b", "/producer/source"),
         ],
     );
-    let candidate = Location::file("/producer/source");
+    let candidate = Location::from_file_path("/producer/source");
 
     assert_eq!(
-        LocationMatcher::new(&modules).routes(&Location::file("/consumer/input"), &candidate),
+        LocationMatcher::new(&modules)
+            .routes(&Location::from_file_path("/consumer/input"), &candidate),
         vec![
-            Some(Location::file("/producer/artifact-a")),
-            Some(Location::file("/producer/artifact-b")),
+            Some(Location::from_file_path("/producer/artifact-a")),
+            Some(Location::from_file_path("/producer/artifact-b")),
         ]
     );
 }
@@ -46,10 +48,10 @@ fn preserves_direct_access_alongside_artifact_routes() {
 
     assert_eq!(
         LocationMatcher::new(&modules).routes(
-            &Location::file("/consumer/input"),
-            &Location::file("/producer/source"),
+            &Location::from_file_path("/consumer/input"),
+            &Location::from_file_path("/producer/source"),
         ),
-        vec![None, Some(Location::file("/producer/artifact")),]
+        vec![None, Some(Location::from_file_path("/producer/artifact")),]
     );
 }
 
@@ -65,10 +67,10 @@ fn repeated_entries_and_associations_do_not_duplicate_routes() {
 
     assert_eq!(
         LocationMatcher::new(&modules).routes(
-            &Location::file("/consumer/input"),
-            &Location::file("/producer/source"),
+            &Location::from_file_path("/consumer/input"),
+            &Location::from_file_path("/producer/source"),
         ),
-        vec![Some(Location::file("/producer/artifact"))]
+        vec![Some(Location::from_file_path("/producer/artifact"))]
     );
 }
 
@@ -82,19 +84,25 @@ fn associations_do_not_admit_unconsumed_artifacts_or_unassociated_sources() {
         ],
     );
     let matcher = LocationMatcher::new(&modules);
-    let request = Location::file("/consumer/input");
+    let request = Location::from_file_path("/consumer/input");
 
     for path in ["/other/source", "/producer/private"] {
-        assert!(!matcher.admits(&request, &Location::file(path)), "{path}");
+        assert!(
+            !matcher.admits(&request, &Location::from_file_path(path)),
+            "{path}"
+        );
     }
 }
 
 #[test]
 fn restrictions_hide_every_route_when_no_classpath_matches() {
     let modules = modules(&[], &[]);
-    let request = Location::file("/consumer/input");
+    let request = Location::from_file_path("/consumer/input");
 
-    assert!(!LocationMatcher::new(&modules).admits(&request, &Location::file("/producer/source")));
+    assert!(
+        !LocationMatcher::new(&modules)
+            .admits(&request, &Location::from_file_path("/producer/source"))
+    );
 }
 
 fn modules(classpath: &[&str], associations: &[(&str, &str)]) -> Vec<Module> {
@@ -110,7 +118,7 @@ fn modules(classpath: &[&str], associations: &[(&str, &str)]) -> Vec<Module> {
         artifact_sources: associations
             .iter()
             .map(|(artifact, source)| ArtifactSources {
-                artifacts: vec![Location::file(*artifact)],
+                artifacts: vec![Location::from_file_path(*artifact)],
                 sources: vec![ResourceFilter::file(source)],
             })
             .collect(),

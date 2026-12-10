@@ -1,4 +1,7 @@
-use beans_core::features::{DefinitionProvider, HoverProvider};
+use beans_core::{
+    features::{DefinitionProvider, HoverProvider},
+    location::BEANS_SCHEME,
+};
 use lsp_server::{ErrorCode, Request, Response};
 use lsp_types::{
     GotoDefinitionParams, HoverParams, InitializeParams, InitializeResult, OneOf,
@@ -68,7 +71,7 @@ impl Server {
                         // lsp-types 0.97 does not model the LSP 3.18 capability.
                         let mut result = serde_json::json!(result);
                         result["capabilities"]["workspace"]["textDocumentContent"] =
-                            serde_json::json!({ "schemes": [document_content::JVM_SCHEME] });
+                            serde_json::json!({ "schemes": [BEANS_SCHEME] });
                         return Response::new_ok(request.id, result);
                     }
                     Err(error) => {

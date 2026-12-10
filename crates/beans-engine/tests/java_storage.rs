@@ -1,5 +1,5 @@
 use beans_core::{
-    location::{Location, LocationEntry},
+    location::{Location, ResourcePath},
     names::Name,
 };
 use beans_engine::storage::{open, open_or_create};
@@ -16,9 +16,11 @@ fn java_models_are_stored_as_queryable_json_without_consuming_the_model() {
     let path = root.path("models.sqlite");
     let contents = "package p.q; import java.util.List; public class Box<T extends Number> extends Base implements Named { private List<? super T[]> values; class Nested {} }";
     let file = lower_into(contents);
-    let location = Location::file("/project/sources.zip")
-        .entry(LocationEntry::Container("lib/sources.jar".into()))
-        .entry(LocationEntry::Container("p/q/Box.java".into()));
+    let location = Location::Filesystem(
+        ResourcePath::new("/project/sources.zip")
+            .member("lib/sources.jar")
+            .member("p/q/Box.java"),
+    );
     let id = {
         let mut connection = open_or_create(&path).unwrap();
         let transaction = connection.transaction().unwrap();
@@ -68,17 +70,16 @@ fn java_models_are_stored_as_queryable_json_without_consuming_the_model() {
 }
 
 #[test]
-fn models_can_be_selected_by_the_first_location_component() {
+fn models_can_be_selected_by_their_filesystem_root() {
     let root = TempDir::new();
     let mut connection = open_or_create(&root.path("models.sqlite")).unwrap();
     let transaction = connection.transaction().unwrap();
     let file = lower_into("class Example {}");
     for source in [
-        Location::file("/sources.jar").entry(LocationEntry::Container("A.java".into())),
-        Location::file("/sources.jar").entry(LocationEntry::Container("B.java".into())),
-        Location::file("/other.jar").entry(LocationEntry::Container("A.java".into())),
-        Location::new(LocationEntry::Virtual("/sources.jar".into())),
-        Location { entries: vec![] },
+        Location::Filesystem(ResourcePath::new("/sources.jar").member("A.java")),
+        Location::Filesystem(ResourcePath::new("/sources.jar").member("B.java")),
+        Location::Filesystem(ResourcePath::new("/other.jar").member("A.java")),
+        Location::from_virtual_uri("/sources.jar"),
     ] {
         store(&file, &source, "class Example {}", &transaction).unwrap();
     }
@@ -86,7 +87,7 @@ fn models_can_be_selected_by_the_first_location_component() {
     let mut statement = connection
         .prepare(
             "SELECT id FROM models
-             WHERE json_extract(location, '$[0].File') = ?1
+             WHERE json_extract(location, '$.root') = ?1
              ORDER BY id",
         )
         .unwrap();
@@ -103,14 +104,14 @@ fn replacing_a_model_reuses_its_row_and_preserves_the_verbatim_location() {
     let root = TempDir::new();
     let mut connection = open_or_create(&root.path("models.sqlite")).unwrap();
     let uri = "UNTITLED:My%20Type.java";
-    let location = Location::new(LocationEntry::Virtual(uri.into()));
+    let location = Location::from_virtual_uri(uri);
     let transaction = connection.transaction().unwrap();
     let mut ids = Vec::new();
     for contents in ["class First {}", "class Second {} // 😀"] {
         let id = store(&lower_into(contents), &location, contents, &transaction).unwrap();
         let stored: (Vec<u8>, String) = transaction
             .query_row(
-                "SELECT content, json_extract(location, '$[0].Virtual') FROM models WHERE id = ?1",
+                "SELECT content, json_extract(location, '$.uri') FROM models WHERE id = ?1",
                 [id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -144,7 +145,7 @@ fn the_caller_controls_commit_and_rollback() {
         let transaction = connection.transaction().unwrap();
         store(
             &lower_into("class Example {}"),
-            &Location::file("/Example.java"),
+            &Location::from_file_path("/Example.java"),
             "class Example {}",
             &transaction,
         )
@@ -162,20 +163,26 @@ fn the_caller_controls_commit_and_rollback() {
 fn publication_errors_allow_the_caller_to_roll_back_the_whole_batch() {
     let root = TempDir::new();
     let mut connection = open_or_create(&root.path("models.sqlite")).unwrap();
-    connection.execute_batch("CREATE TRIGGER reject_location BEFORE INSERT ON models WHEN json_array_length(NEW.location) > 1 BEGIN SELECT RAISE(ABORT, 'rejected location'); END;").unwrap();
+    connection
+        .execute_batch(
+            "CREATE TRIGGER reject_location BEFORE INSERT ON models
+             WHEN json_array_length(NEW.location, '$.members') > 0
+             BEGIN SELECT RAISE(ABORT, 'rejected location'); END;",
+        )
+        .unwrap();
     {
         let transaction = connection.transaction().unwrap();
         let contents = "class Example {}";
         let file = lower_into(contents);
         store(
             &file,
-            &Location::file("/Healthy.java"),
+            &Location::from_file_path("/Healthy.java"),
             contents,
             &transaction,
         )
         .unwrap();
         let location =
-            Location::file("/sources.jar").entry(LocationEntry::Container("Example.java".into()));
+            Location::Filesystem(ResourcePath::new("/sources.jar").member("Example.java"));
         let error = store(&file, &location, contents, &transaction).unwrap_err();
         assert!(error.contains("rejected location"));
         assert_eq!(count("models", &transaction), 1);
@@ -194,7 +201,13 @@ fn non_utf8_file_locations_are_rejected_instead_of_changed() {
     {
         let transaction = connection.transaction().unwrap();
         let path = PathBuf::from(OsString::from_vec(b"/Example\xff.java".to_vec()));
-        let error = store(&lower_into(""), &Location::file(path), "", &transaction).unwrap_err();
+        let error = store(
+            &lower_into(""),
+            &Location::from_file_path(path),
+            "",
+            &transaction,
+        )
+        .unwrap_err();
         assert!(error.contains("UTF-8"));
     }
     assert_eq!(count("models", &connection), 0);
@@ -204,7 +217,7 @@ fn non_utf8_file_locations_are_rejected_instead_of_changed() {
 fn read_transactions_keep_old_models_and_indexes_after_replacement() {
     let root = TempDir::new();
     let path = root.path("models.sqlite");
-    let source = Location::file("/Example.java");
+    let source = Location::from_file_path("/Example.java");
     let mut writer = open_or_create(&path).unwrap();
     {
         let transaction = writer.transaction().unwrap();
@@ -275,7 +288,7 @@ fn read_transactions_keep_old_models_and_indexes_after_replacement() {
 fn deleting_a_model_keeps_existing_readers_consistent_and_removes_all_owned_rows() {
     let root = TempDir::new();
     let path = root.path("models.sqlite");
-    let source = Location::file("/Example.java");
+    let source = Location::from_file_path("/Example.java");
     let mut writer = open_or_create(&path).unwrap();
     {
         let transaction = writer.transaction().unwrap();
@@ -321,8 +334,8 @@ fn deleting_a_model_keeps_existing_readers_consistent_and_removes_all_owned_rows
 fn readers_never_observe_a_partially_published_batch() {
     let root = TempDir::new();
     let path = root.path("models.sqlite");
-    let first = Location::file("/First.java");
-    let second = Location::file("/Second.java");
+    let first = Location::from_file_path("/First.java");
+    let second = Location::from_file_path("/Second.java");
     let mut writer = open_or_create(&path).unwrap();
     {
         let transaction = writer.transaction().unwrap();

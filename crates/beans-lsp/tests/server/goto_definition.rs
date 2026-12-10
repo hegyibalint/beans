@@ -94,7 +94,7 @@ fn definition_location_reads_unopened_external_file_text_from_disk() {
     let target_path = root.write("library/Widget.java", &target.content);
     let engine = beans_engine::Engine::new(&project).unwrap();
     engine
-        .process(Location::file(&target_path), &target.content)
+        .process(Location::from_file_path(&target_path), &target.content)
         .unwrap();
     drop(engine);
 

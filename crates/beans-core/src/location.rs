@@ -5,8 +5,11 @@ use serde::{Deserialize, Serialize};
 
 mod uri;
 
+pub const BEANS_SCHEME: &str = "beans";
+
 /// Identifies a resource, either by a path from the host filesystem or by a client-supplied key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum Location {
     /// Describes how to reach _something_ on a filesystem.
     /// Its URI representation uses the `beans:` scheme.
@@ -15,7 +18,7 @@ pub enum Location {
     Filesystem(ResourcePath),
 
     /// Opaque client-supplied key for in-memory unsaved editor buffer.
-    Virtual(String),
+    Virtual(VirtualUri),
 }
 
 impl Location {
@@ -24,16 +27,22 @@ impl Location {
         ResourcePath::new(path).into()
     }
 
+    /// Preserves a client-supplied virtual identity without normalizing it.
+    pub fn from_virtual_uri(uri: impl Into<String>) -> Self {
+        Self::Virtual(VirtualUri { uri: uri.into() })
+    }
+
     /// Encodes a filesystem location as a `beans:` URI, or returns a client URI unchanged.
     pub fn to_uri(&self) -> Result<String, &'static str> {
         match self {
             Self::Filesystem(path) => path.to_uri(),
             Self::Virtual(uri) => {
-                let scheme = uri_scheme(uri)?;
-                if scheme.eq_ignore_ascii_case("beans") || scheme.eq_ignore_ascii_case("file") {
+                let scheme = uri_scheme(uri.as_str())?;
+                if scheme.eq_ignore_ascii_case(BEANS_SCHEME) || scheme.eq_ignore_ascii_case("file")
+                {
                     return Err("a virtual location cannot use a filesystem URI scheme");
                 }
-                Ok(uri.clone())
+                Ok(uri.as_str().to_owned())
             }
         }
     }
@@ -42,13 +51,13 @@ impl Location {
     /// Callers must translate `file:` URIs to host paths before constructing a location.
     pub fn from_uri(uri: &str) -> Result<Self, &'static str> {
         let scheme = uri_scheme(uri)?;
-        if scheme.eq_ignore_ascii_case("beans") {
+        if scheme.eq_ignore_ascii_case(BEANS_SCHEME) {
             return ResourcePath::from_uri(uri).map(Self::Filesystem);
         }
         if scheme.eq_ignore_ascii_case("file") {
             return Err("convert a file URI to a host path before constructing a location");
         }
-        Ok(Self::Virtual(uri.to_owned()))
+        Ok(Self::from_virtual_uri(uri))
     }
 
     pub fn to_json(&self) -> serde_json::Result<String> {
@@ -131,6 +140,18 @@ impl ResourcePath {
     }
 }
 
+/// The original spelling of a client-owned virtual URI.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct VirtualUri {
+    uri: String,
+}
+
+impl VirtualUri {
+    pub fn as_str(&self) -> &str {
+        &self.uri
+    }
+}
+
 fn uri_scheme(uri: &str) -> Result<&str, &'static str> {
     Uri::parse(uri)
         .map_err(|_| "invalid URI")?
@@ -159,11 +180,11 @@ mod tests {
                 ResourcePath::new("relative/../sources.jar")
                     .member("p/C.java")
                     .into(),
-                r#"{"Filesystem":{"root":"relative/../sources.jar","members":["p/C.java"]}}"#,
+                r#"{"type":"filesystem","root":"relative/../sources.jar","members":["p/C.java"]}"#,
             ),
             (
-                Location::Virtual("UNTITLED:My%20Type😀\"\\\n.java".into()),
-                r#"{"Virtual":"UNTITLED:My%20Type😀\"\\\n.java"}"#,
+                Location::from_virtual_uri("UNTITLED:My%20Type😀\"\\\n.java"),
+                r#"{"type":"virtual","uri":"UNTITLED:My%20Type😀\"\\\n.java"}"#,
             ),
         ] {
             assert_eq!(location.to_json().unwrap(), json);
@@ -179,7 +200,7 @@ mod tests {
         assert_eq!(Location::from_uri(uri), Ok(nested));
 
         let uri = "UNTITLED:My%20Type.java";
-        let virtual_location = Location::Virtual(uri.into());
+        let virtual_location = Location::from_virtual_uri(uri);
         assert_eq!(virtual_location.to_uri().unwrap(), uri);
         assert_eq!(Location::from_uri(uri), Ok(virtual_location));
     }
@@ -199,7 +220,7 @@ mod tests {
         assert!(Location::from_uri("beans:/work/api.jar!/").is_err());
         assert!(Location::from_uri("p/Foo.class").is_err());
         assert!(
-            Location::Virtual("beans:/work/api.jar".into())
+            Location::from_virtual_uri("beans:/work/api.jar")
                 .to_uri()
                 .is_err()
         );

@@ -1,7 +1,8 @@
 use beans_core::features::{HoverProvider, HoverRequest};
-use lsp_types::{Hover, HoverContents, HoverParams, MarkupContent, MarkupKind, Range};
+use lsp_types::{Hover, HoverContents, HoverParams, MarkupContent, MarkupKind};
 
 use super::super::{Features, source_locations::resource_for_uri};
+use crate::coordinates::{to_byte_offset, to_lsp_range};
 
 impl HoverProvider<(), HoverParams, Hover> for Features {
     fn hover(&self, _context: &(), params: &HoverParams) -> Result<Option<Hover>, String> {
@@ -9,7 +10,7 @@ impl HoverProvider<(), HoverParams, Hover> for Features {
         let Some(document) = self.open_documents.get(position.text_document.uri.as_str()) else {
             return Ok(None);
         };
-        let Some(offset) = document.byte_offset(position.position) else {
+        let Some(offset) = to_byte_offset(&document.text, position.position) else {
             return Ok(None);
         };
         let source = resource_for_uri(&document.uri);
@@ -40,17 +41,12 @@ impl HoverProvider<(), HoverParams, Hover> for Features {
             })
             .unwrap_or((MarkupKind::PlainText, contents.plaintext()));
 
-        Ok((|| {
-            Some(Hover {
-                contents: HoverContents::Markup(MarkupContent {
-                    kind,
-                    value: value.into(),
-                }),
-                range: Some(Range::new(
-                    document.position(range.start())?,
-                    document.position(range.end())?,
-                )),
-            })
-        })())
+        Ok(to_lsp_range(&document.text, range).map(|range| Hover {
+            contents: HoverContents::Markup(MarkupContent {
+                kind,
+                value: value.into(),
+            }),
+            range: Some(range),
+        }))
     }
 }

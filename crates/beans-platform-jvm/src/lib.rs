@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use beans_core::location::Location;
+use beans_core::location::{Location, ResourcePath};
 use rusqlite::Transaction;
 
 pub use crate::model::{
@@ -34,7 +34,7 @@ impl JvmPlatform {
         log::debug!("Processing JVM resource {}", path.display());
         let mut file =
             std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let resource_id = Location::file(path);
+        let resource_id = ResourcePath::new(path);
 
         if let Some(processed) = container::class::process(&resource_id, &mut file)? {
             return Ok(processed);

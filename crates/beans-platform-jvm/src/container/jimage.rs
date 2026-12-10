@@ -3,7 +3,7 @@ use std::{
     io::{Read, Seek, SeekFrom},
 };
 
-use beans_core::location::{Location, LocationEntry};
+use beans_core::location::{Location, ResourcePath};
 
 use crate::ProcessedResource;
 
@@ -106,7 +106,7 @@ struct ImageLocation {
 impl ImageLocation {
     fn class(
         &self,
-        id: &Location,
+        id: &ResourcePath,
         reader: &mut (impl Read + Seek),
         strings: &[u8],
         resources_start: u64,
@@ -130,7 +130,7 @@ impl ImageLocation {
         }
         name.push_str(&base);
         name.push_str(".class");
-        let entry_id = id.entry(LocationEntry::Container(name));
+        let entry_id = Location::Filesystem(id.clone().member(name));
 
         let class = (|| {
             if self.compressed_size != 0 {
@@ -209,7 +209,7 @@ impl ImageLocation {
 }
 
 pub fn process(
-    id: &Location,
+    id: &ResourcePath,
     mut reader: impl Read + Seek,
 ) -> Result<Option<ProcessedResource>, String> {
     if !matches!(
@@ -223,7 +223,7 @@ pub fn process(
 }
 
 fn entries(
-    id: &Location,
+    id: &ResourcePath,
     mut reader: impl Read + Seek,
 ) -> Result<impl Iterator<Item = super::Entry>, String> {
     let header = Header::parse(&mut reader)?;
@@ -290,7 +290,10 @@ fn entries(
 
         match result {
             Ok(entry) => entry,
-            Err(error) => Some(Err((id.clone(), format!("location {offset}: {error}")))),
+            Err(error) => Some(Err((
+                id.clone().into(),
+                format!("location {offset}: {error}"),
+            ))),
         }
     }))
 }
@@ -427,11 +430,11 @@ mod tests {
                 encode(0xCAFEDADA).to_vec(),
                 header_bytes(encode, 0x00020000),
             ] {
-                let id = Location::file("modules");
+                let id = ResourcePath::new("modules");
                 let processed = process(&id, Cursor::new(bytes)).unwrap().unwrap();
                 assert!(processed.classes.is_empty());
                 assert_eq!(processed.failures.len(), 1);
-                assert_eq!(processed.failures[0].0, id);
+                assert_eq!(processed.failures[0].0, Location::Filesystem(id));
                 assert!(!processed.failures[0].1.is_empty());
             }
         }
@@ -445,7 +448,7 @@ mod tests {
             .expect("Temurin JDK 21 is required; run mise install");
         let image = home.join("lib/modules");
         let file = std::fs::File::open(&image).unwrap();
-        let id = Location::file(image);
+        let id = ResourcePath::new(image);
         let processed = process(&id, file).unwrap().unwrap();
         assert!(processed.failures.is_empty());
         assert!(!processed.classes.is_empty());
@@ -454,9 +457,7 @@ mod tests {
             if class.name == "java/lang/Object" {
                 assert_eq!(
                     entry_id,
-                    id.entry(LocationEntry::Container(
-                        "/java.base/java/lang/Object.class".into()
-                    ))
+                    Location::Filesystem(id.clone().member("/java.base/java/lang/Object.class"))
                 );
                 found_object = true;
             }
@@ -501,7 +502,7 @@ mod tests {
             let locations_size = Header::parse(bytes.as_slice()).unwrap().locations_size;
             for offset in [locations_size, locations_size + 1, u32::MAX] {
                 bytes[40..44].copy_from_slice(&encode(offset));
-                let id = Location::file("modules");
+                let id = ResourcePath::new("modules");
                 let mut entries = entries(&id, Cursor::new(&bytes)).unwrap();
                 assert!(entries.next().unwrap().is_err());
             }
@@ -512,11 +513,11 @@ mod tests {
     fn invalid_location_slots_do_not_prevent_reading_later_entries() {
         let mut bytes = image_bytes(u32::to_le_bytes, 0, 0, class_bytes().len() as u64);
         bytes[36..40].copy_from_slice(&u32::MAX.to_le_bytes());
-        let id = Location::file("modules");
+        let id = ResourcePath::new("modules");
         let mut entries = entries(&id, Cursor::new(bytes)).unwrap();
 
         let (location, error) = entries.next().unwrap().unwrap_err();
-        assert_eq!(location, id);
+        assert_eq!(location, Location::Filesystem(id.clone()));
         assert!(error.contains("jimage location offset out of bounds"));
         let (_, class) = entries.next().unwrap().unwrap();
         assert_eq!(class.name, "java/lang/Object");
@@ -527,14 +528,12 @@ mod tests {
     fn rejects_compressed_resources() {
         for encode in [u32::to_le_bytes, u32::to_be_bytes] {
             let bytes = image_bytes(encode, 42, 0, class_bytes().len() as u64);
-            let id = Location::file("modules");
+            let id = ResourcePath::new("modules");
             let mut entries = entries(&id, Cursor::new(bytes)).unwrap();
             let (location, error) = entries.next().unwrap().unwrap_err();
             assert_eq!(
                 location,
-                id.entry(LocationEntry::Container(
-                    "/java.base/java/lang/Object.class".into()
-                ))
+                Location::Filesystem(id.clone().member("/java.base/java/lang/Object.class"))
             );
             assert!(error.contains("compressed jimage resources are unsupported"));
         }
@@ -545,16 +544,13 @@ mod tests {
         for encode in [u32::to_le_bytes, u32::to_be_bytes] {
             let mut bytes = image_bytes(encode, 0, 0, class_bytes().len() as u64);
             bytes.extend([0xAA; 16]);
-            let id =
-                Location::file("outer.zip").entry(LocationEntry::Container("lib/modules".into()));
+            let id = ResourcePath::new("outer.zip").member("lib/modules");
             let mut entries = entries(&id, Cursor::new(bytes)).unwrap();
             let (entry_id, class) = entries.next().unwrap().unwrap();
             assert_eq!(class.name, "java/lang/Object");
             assert_eq!(
                 entry_id,
-                id.entry(LocationEntry::Container(
-                    "/java.base/java/lang/Object.class".into()
-                ))
+                Location::Filesystem(id.clone().member("/java.base/java/lang/Object.class"))
             );
             assert!(entries.next().is_none());
         }
@@ -564,7 +560,7 @@ mod tests {
     fn rejects_truncated_images() {
         let bytes = image_bytes(u32::to_le_bytes, 0, 0, class_bytes().len() as u64);
         for length in 0..bytes.len() {
-            match entries(&Location::file("modules"), Cursor::new(&bytes[..length])) {
+            match entries(&ResourcePath::new("modules"), Cursor::new(&bytes[..length])) {
                 Err(_) => {}
                 Ok(mut entries) => assert!(entries.next().unwrap().is_err()),
             }
@@ -575,7 +571,7 @@ mod tests {
     fn rejects_resource_range_overflow() {
         for (offset, size) in [(u64::MAX, 1), (0, u64::MAX)] {
             let bytes = image_bytes(u32::to_le_bytes, 0, offset, size);
-            let id = Location::file("modules");
+            let id = ResourcePath::new("modules");
             let mut entries = entries(&id, Cursor::new(bytes)).unwrap();
             assert!(entries.next().unwrap().unwrap_err().1.contains("overflow"));
         }
@@ -602,7 +598,7 @@ mod tests {
         location.module = u64::MAX;
         let result = location
             .class(
-                &Location::file("modules"),
+                &ResourcePath::new("modules"),
                 &mut Cursor::new([]),
                 strings,
                 0,

@@ -27,7 +27,7 @@ CREATE TABLE models (
 ) STRICT;
 
 CREATE INDEX jvm_models_by_root
-ON models (json_extract(location, '$[0]'))
+ON models (json_extract(location, '$.root'))
 WHERE kind = 0;
 
 CREATE INDEX jvm_classes_by_name

@@ -134,7 +134,9 @@ fn serialization_failure_leaves_the_previous_snapshot_untouched() {
     let expected = serde_json::to_value(engine.modules().unwrap()).unwrap();
     let mut invalid = module(&files.path("New.java"));
     invalid.artifact_sources[0].artifacts =
-        vec![Location::file(OsString::from_vec(vec![b'/', 0xff]))];
+        vec![Location::from_file_path(OsString::from_vec(vec![
+            b'/', 0xff,
+        ]))];
 
     assert!(
         engine
@@ -154,7 +156,7 @@ fn module(source: &Path) -> Module {
             entries: Some(vec![]),
         }],
         artifact_sources: vec![ArtifactSources {
-            artifacts: vec![Location::file(source.with_extension("jar"))],
+            artifacts: vec![Location::from_file_path(source.with_extension("jar"))],
             sources: vec![ResourceFilter::file(source)],
         }],
     }

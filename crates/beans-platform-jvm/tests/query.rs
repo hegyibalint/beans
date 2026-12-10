@@ -1,4 +1,4 @@
-use beans_core::location::{Location, LocationEntry};
+use beans_core::location::{Location, ResourcePath};
 use beans_testing::{database, support::class_model};
 use rusqlite::Connection;
 
@@ -7,14 +7,13 @@ use beans_platform_jvm::{query, storage};
 #[test]
 fn finds_all_jvm_locations_by_exact_internal_name() {
     let mut connection = database();
-    let first = Location::file("/Foo.class");
-    let second =
-        Location::file("/library.jar").entry(LocationEntry::Container("p/Foo.class".into()));
+    let first = Location::from_file_path("/Foo.class");
+    let second = Location::Filesystem(ResourcePath::new("/library.jar").member("p/Foo.class"));
     store("p/Foo", &first, &mut connection);
     store("p/Foo", &second, &mut connection);
     store(
         "p/FooBar",
-        &Location::file("/FooBar.class"),
+        &Location::from_file_path("/FooBar.class"),
         &mut connection,
     );
     connection
@@ -28,10 +27,6 @@ fn finds_all_jvm_locations_by_exact_internal_name() {
         query::find_classes("p/Foo", &connection).unwrap(),
         [first, second]
     );
-    assert_eq!(
-        query::unique_class_by_name("p/Foo", &connection).unwrap_err(),
-        "More than one indexed JVM class matches p/Foo",
-    );
     for name in ["Missing", "p.Foo", "p/foo", "p/F"] {
         assert!(query::find_classes(name, &connection).unwrap().is_empty());
     }
@@ -42,36 +37,30 @@ fn database_errors_are_not_missing_classes() {
     let connection = database();
     connection.execute("DROP TABLE models", []).unwrap();
     assert!(query::find_classes("p/Foo", &connection).is_err());
-    assert!(query::unique_class_by_name("p/Foo", &connection).is_err());
+    assert!(query::class(&Location::from_file_path("/Foo.class"), &connection).is_err());
 }
 
 #[test]
 fn loading_a_missing_class_returns_none_and_invalid_models_return_errors() {
     let mut connection = database();
-    let location = Location::file("/Foo.class");
-    assert!(
-        query::unique_class_by_name("p/Foo", &connection)
-            .unwrap()
-            .is_none()
-    );
+    let location = Location::from_file_path("/Foo.class");
+    assert!(query::class(&location, &connection).unwrap().is_none());
     store("p/Foo", &location, &mut connection);
     assert_eq!(
-        query::unique_class_by_name("p/Foo", &connection)
-            .unwrap()
-            .unwrap(),
-        class_model("p/Foo")
+        query::class(&location, &connection).unwrap(),
+        Some(class_model("p/Foo"))
     );
 
     connection
         .execute(r#"UPDATE models SET model = '{"name":"p/Foo"}'"#, [])
         .unwrap();
-    assert!(query::unique_class_by_name("p/Foo", &connection).is_err());
+    assert!(query::class(&location, &connection).is_err());
 }
 
 #[test]
 fn invalid_matching_locations_are_errors_but_unrelated_rows_are_not_decoded() {
     let mut connection = database();
-    let location = Location::file("/Foo.class");
+    let location = Location::from_file_path("/Foo.class");
     store("p/Foo", &location, &mut connection);
     connection
         .execute(
@@ -95,7 +84,7 @@ fn invalid_matching_locations_are_errors_but_unrelated_rows_are_not_decoded() {
 #[test]
 fn queries_borrow_the_callers_transaction_and_follow_index_replacement_and_deletion() {
     let mut connection = database();
-    let location = Location::file("/Foo.class");
+    let location = Location::from_file_path("/Foo.class");
     store("p/Old", &location, &mut connection);
     {
         let transaction = connection.transaction().unwrap();

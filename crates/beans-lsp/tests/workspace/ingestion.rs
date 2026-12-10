@@ -33,7 +33,10 @@ fn a_descriptor_limits_ingestion_to_declared_sources_and_deduplicates_them() {
     );
     drop(client);
 
-    assert_eq!(stored_sources(root.root()), [Location::file(included)]);
+    assert_eq!(
+        stored_sources(root.root()),
+        [Location::from_file_path(included)]
+    );
 }
 
 #[test]
@@ -53,7 +56,10 @@ fn declared_sources_outside_the_project_root_are_indexed() {
     );
     drop(client);
 
-    assert_eq!(stored_sources(&project), [Location::file(included)]);
+    assert_eq!(
+        stored_sources(&project),
+        [Location::from_file_path(included)]
+    );
 }
 
 #[test]
@@ -68,7 +74,10 @@ fn an_absent_descriptor_keeps_fallback_ingestion() {
     );
     drop(client);
 
-    assert_eq!(stored_sources(root.root()), [Location::file(included)]);
+    assert_eq!(
+        stored_sources(root.root()),
+        [Location::from_file_path(included)]
+    );
 }
 
 #[test]
